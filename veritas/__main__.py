@@ -6,7 +6,10 @@ from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.table import Table
 
-from veritas.evidence_check import missing_evidence
+from veritas.evidence_check import (
+    has_experiment_proposal,
+    missing_evidence,
+)
 from veritas.investigator import build_investigator
 
 console = Console()
@@ -106,6 +109,47 @@ def main() -> None:
 
         else:
             console.print("\n[green]Required evidence collected.[/]")
+
+        if not has_experiment_proposal(result["messages"]):
+            console.print(
+                "\n[yellow]Structured experiment proposal missing.[/]"
+            )
+
+            with console.status(
+                "[cyan]Requesting experiment proposal...",
+                spinner="dots",
+            ):
+                result = agent.invoke(
+                    {
+                        "messages": [
+                            *result["messages"],
+                            {
+                                "role": "user",
+                                "content": (
+                                    "Submit exactly one experiment using "
+                                    "the propose_experiment tool now. "
+                                    "Choose the experiment that best "
+                                    "distinguishes your leading hypothesis. "
+                                    "Do not execute anything."
+                                ),
+                            },
+                        ]
+                    },
+                    config={"recursion_limit": 16},
+                )
+
+        proposal_recorded = has_experiment_proposal(
+            result["messages"]
+        )
+
+        if proposal_recorded:
+            console.print(
+                "[green]Structured experiment proposal recorded.[/]"
+        )
+        else:
+            console.print(
+                "[red]Structured experiment proposal missing.[/]"
+            )
 
         activity = Table(
             title="Investgation Activity",

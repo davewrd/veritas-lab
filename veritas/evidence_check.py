@@ -63,3 +63,37 @@ def missing_evidence(messages: list) -> list[str]:
         f"{name}({environment}, {service})" if service else f"{name}({environment})"
         for name, environment, service in sorted(missing)
     ]
+
+def has_experiment_proposal(messages: list) -> bool:
+    """Check whether a validated experiment proposal was recorded."""
+    calls = {}
+
+    for message in messages:
+        if isinstance(message, AIMessage):
+            for call in message.tool_calls:
+                calls[call["id"]] = call
+
+        elif isinstance(message, ToolMessage):
+            call = calls.get(message.tool_call_id)
+
+            if (
+                call is None
+                or call["name"] != "propose_experiment"
+                or message.status == "error"
+            ):
+                continue
+
+            try:
+                payload = json.loads(message.content)
+            except (TypeError, ValueError):
+                continue
+
+            if (
+                isinstance(payload, dict)
+                and payload.get("status") == "proposed"
+                and payload.get("execution") == "not_performed"
+                and isinstance(payload.get("experiment"), dict)
+            ):
+                return True
+
+    return False
