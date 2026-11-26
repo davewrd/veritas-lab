@@ -1,4 +1,3 @@
-
 from veritas.interpretation import verified_observations
 
 

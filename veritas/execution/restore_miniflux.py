@@ -72,9 +72,7 @@ def compose(*args: str, env: dict[str, str]) -> bytes:
 def restore() -> None:
     verify_backup()
 
-    manifest = json.loads(
-        (BACKUP_DIR / "manifest.json").read_text()
-    )
+    manifest = json.loads((BACKUP_DIR / "manifest.json").read_text())
 
     if manifest.get("source_project") != "veritas-failing":
         raise RuntimeError("Unexpected capture source")
@@ -105,7 +103,6 @@ def restore() -> None:
     env["VERITAS_BOOTSTRAP_PASSWORD"] = bootstrap_password
 
     # Each experiment has independent state and Docker resources.
-
 
     run_directory = Path(".veritas-private") / "runs" / RUN_ID
     run_directory.mkdir(parents=True, mode=0o700)

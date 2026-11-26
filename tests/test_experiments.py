@@ -16,8 +16,7 @@ def test_valid_experiment_proposal():
                     "from the declared application configuration."
                 ),
                 "rationale": (
-                    "Miniflux reports a database password "
-                    "authentication failure."
+                    "Miniflux reports a database password authentication failure."
                 ),
                 "predicted_outcome": (
                     "Miniflux starts after the credential is "
@@ -33,9 +32,8 @@ def test_valid_experiment_proposal():
 
     assert result["status"] == "proposed"
     assert result["execution"] == "not_performed"
-    assert result["experiment"]["kind"] == (
-        "reconcile_database_credential"
-    )
+    assert result["experiment"]["kind"] == ("reconcile_database_credential")
+
 
 def test_unsupported_experiment_rejected():
     with pytest.raises(ValidationError):
@@ -44,8 +42,9 @@ def test_unsupported_experiment_rejected():
             hypothesis="The database contains invalid configuration",
             rationale="The application cannot authenticate to its database",
             predicted_outcome="The application starts successfully",
-            falsifying_outcome="The application continues to fail"
+            falsifying_outcome="The application continues to fail",
         )
+
 
 def test_short_hypothesis_rejected():
     with pytest.raises(ValidationError):
@@ -54,5 +53,5 @@ def test_short_hypothesis_rejected():
             hypothesis="Wrong password",
             rationale="A restart could separate startup issues from state issues",
             predicted_outcome="The unchanged application remains unable to start",
-            falsifying_outcome="The application starts without a configuration change"
+            falsifying_outcome="The application starts without a configuration change",
         )

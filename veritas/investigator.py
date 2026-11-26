@@ -1,4 +1,3 @@
-
 import os
 
 from langchain.agents import create_agent
@@ -58,6 +57,7 @@ Your final report should contain:
 5. Remaining uncertainty
 """
 
+
 def build_model():
     provider = os.getenv("VERITAS_PROVIDER", "openai")
 
@@ -90,4 +90,3 @@ def build_investigator():
         ],
         system_prompt=SYSTEM_PROMPT,
     )
-

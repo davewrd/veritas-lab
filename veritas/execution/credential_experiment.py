@@ -1,4 +1,3 @@
-
 import argparse
 import getpass
 import hashlib
@@ -43,9 +42,7 @@ def checked(
     result = command(args, data=data, env=env)
     if result.returncode:
         # SQL and credentials may appear in diagnostic output.
-        raise RuntimeError(
-            f"Operation failed (exit {result.returncode})"
-        )
+        raise RuntimeError(f"Operation failed (exit {result.returncode})")
     return result.stdout
 
 
@@ -58,9 +55,7 @@ def load_capture(capture_id: str) -> Path:
     if directory.is_symlink():
         raise RuntimeError("Capture directory cannot be a symlink")
 
-    manifest = json.loads(
-        (directory / "manifest.json").read_text()
-    )
+    manifest = json.loads((directory / "manifest.json").read_text())
 
     if manifest.get("run_id") != capture_id:
         raise RuntimeError("Capture identity mismatch")
@@ -95,9 +90,12 @@ def compose(
 ) -> bytes:
     return checked(
         [
-            "docker", "compose",
-            "-f", str(COMPOSE_FILE),
-            "-p", project,
+            "docker",
+            "compose",
+            "-f",
+            str(COMPOSE_FILE),
+            "-p",
+            project,
             *arguments,
         ],
         env=env,
@@ -132,32 +130,42 @@ def start_database(
 ) -> str:
     compose(project, env, "up", "-d", "db")
 
-    container = compose(
-        project, env, "ps", "-q", "db"
-    ).decode().strip()
+    container = compose(project, env, "ps", "-q", "db").decode().strip()
 
     if not container:
         raise RuntimeError("Database container not found")
 
-    owner = checked(
-        [
-            "docker", "inspect", "--format",
-            '{{index .Config.Labels "com.docker.compose.project"}}',
-            container,
-        ]
-    ).decode().strip()
+    owner = (
+        checked(
+            [
+                "docker",
+                "inspect",
+                "--format",
+                '{{index .Config.Labels "com.docker.compose.project"}}',
+                container,
+            ]
+        )
+        .decode()
+        .strip()
+    )
 
     if owner != project:
         raise RuntimeError("Unexpected container ownership")
 
     for _ in range(30):
-        status = checked(
-            [
-                "docker", "inspect", "--format",
-                "{{.State.Health.Status}}",
-                container,
-            ]
-        ).decode().strip()
+        status = (
+            checked(
+                [
+                    "docker",
+                    "inspect",
+                    "--format",
+                    "{{.State.Health.Status}}",
+                    container,
+                ]
+            )
+            .decode()
+            .strip()
+        )
 
         if status == "healthy":
             break
@@ -171,19 +179,35 @@ def start_database(
 
     checked(
         [
-            "docker", "exec", "-i", container,
-            "psql", "-X", "-v", "ON_ERROR_STOP=1",
-            "-U", "postgres", "-d", "postgres",
+            "docker",
+            "exec",
+            "-i",
+            container,
+            "psql",
+            "-X",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-U",
+            "postgres",
+            "-d",
+            "postgres",
         ],
         data=(capture / "roles.sql").read_bytes(),
     )
 
     checked(
         [
-            "docker", "exec", "-i", container,
+            "docker",
+            "exec",
+            "-i",
+            container,
             "pg_restore",
-            "-U", "postgres", "-d", "postgres",
-            "--create", "--exit-on-error",
+            "-U",
+            "postgres",
+            "-d",
+            "postgres",
+            "--create",
+            "--exit-on-error",
         ],
         data=(capture / "database.dump").read_bytes(),
     )
@@ -197,10 +221,15 @@ def authenticate(project: str, password: str) -> str:
     # Test across the Docker network, not localhost inside PostgreSQL.
     result = command(
         [
-            "docker", "run", "--rm", "-i",
-            "--network", network,
+            "docker",
+            "run",
+            "--rm",
+            "-i",
+            "--network",
+            network,
             "postgres:17",
-            "sh", "-c",
+            "sh",
+            "-c",
             (
                 "IFS= read -r PGPASSWORD; export PGPASSWORD; "
                 "exec psql -h db -U miniflux "
@@ -223,9 +252,15 @@ def authenticate(project: str, password: str) -> str:
 def user_count(container: str) -> int:
     result = checked(
         [
-            "docker", "exec", container,
-            "psql", "-U", "postgres",
-            "-d", "miniflux", "-Atc",
+            "docker",
+            "exec",
+            container,
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "miniflux",
+            "-Atc",
             "SELECT COUNT(*) FROM users;",
         ]
     )
@@ -238,15 +273,22 @@ def reconcile(container: str, password: str) -> None:
     # This is restricted to the trusted disposable lab fixture.
     escaped = password.replace("'", "''")
 
-    sql = (
-        f"ALTER ROLE miniflux PASSWORD '{escaped}';\n"
-    )
+    sql = f"ALTER ROLE miniflux PASSWORD '{escaped}';\n"
 
     checked(
         [
-            "docker", "exec", "-i", container,
-            "psql", "-X", "-v", "ON_ERROR_STOP=1",
-            "-U", "postgres", "-d", "postgres",
+            "docker",
+            "exec",
+            "-i",
+            container,
+            "psql",
+            "-X",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-U",
+            "postgres",
+            "-d",
+            "postgres",
         ],
         data=sql.encode(),
     )
@@ -288,9 +330,7 @@ def run_arm(
         result["initial_users"] = initial_users
 
         if baseline != "authentication_rejected":
-            raise RuntimeError(
-                "Baseline did not reproduce credential rejection"
-            )
+            raise RuntimeError("Baseline did not reproduce credential rejection")
 
         if treatment:
             require_experiment_owner(container, project)
@@ -307,6 +347,23 @@ def run_arm(
 
         if result["final_users"] != initial_users:
             raise RuntimeError("User count changed during experiment")
+
+        print(f"[{arm}] Starting Miniflux recovery verification...", flush=True)
+
+        from veritas.execution.miniflux_recovery import (
+            verify_miniflux_readiness,
+        )
+
+        result["application_readiness"] = verify_miniflux_readiness(
+            project,
+            env,
+            password,
+        )
+
+        print(
+            f"[{arm}] Application readiness: {result['application_readiness']}",
+            flush=True,
+        )
 
         result["status"] = "completed"
 
@@ -338,20 +395,27 @@ def run_arm(
 
     return result
 
+
 def execute_experiment(
     proposal: ExperimentProposal,
     *,
     capture_id: str,
     password: str,
+    source_app_container_id: str,
 ) -> dict:
     """Execute an admitted lab experiment using trusted operations."""
 
     if proposal.kind != "reconcile_database_credential":
-        raise ValueError(
-            f"Experiment kind not yet executable: {proposal.kind}"
-        )
+        raise ValueError(f"Experiment kind not yet executable: {proposal.kind}")
 
     capture = load_capture(capture_id)
+
+    manifest = json.loads((capture / "manifest.json").read_text())
+
+    if manifest.get("source_app_container_id") != source_app_container_id:
+        raise RuntimeError(
+            "Experiment capture does not match the configured application"
+        )
 
     run_id = uuid.uuid4().hex
     run_dir = PRIVATE_ROOT / "runs" / run_id
@@ -376,24 +440,31 @@ def execute_experiment(
     treatment = run_arm(capture, password, treatment=True)
 
     passed = (
-        control["status"] == "completed"
-        and treatment["status"] == "completed"
-        and control["baseline_auth"] == "authentication_rejected"
-        and treatment["baseline_auth"] == "authentication_rejected"
-        and control["final_auth"] == "authentication_rejected"
-        and treatment["final_auth"] == "authenticated"
-        and control["cleanup"] == "completed"
-        and treatment["cleanup"] == "completed"
+        control.get("status") == "completed"
+        and treatment.get("status") == "completed"
+        and control.get("baseline_auth") == "authentication_rejected"
+        and treatment.get("baseline_auth") == "authentication_rejected"
+        and control.get("final_auth") == "authentication_rejected"
+        and treatment.get("final_auth") == "authenticated"
+        and control.get("cleanup") == "completed"
+        and treatment.get("cleanup") == "completed"
+    )
+
+    application_recovery_passed = (
+        passed
+        and control.get("application_readiness") == "failed"
+        and treatment.get("application_readiness") == "ready"
     )
 
     outcome = {
         "run_id": run_id,
         "capture_id": capture_id,
         "experiment_kind": proposal.kind,
-        "scope": "database_authentication_contrast_only",
+        "scope": "miniflux_application_recovery",
         "control": control,
         "treatment": treatment,
         "contrast_passed": passed,
+        "application_recovery_passed": application_recovery_passed,
     }
 
     destination = run_dir / "result.json"
@@ -423,14 +494,14 @@ def main() -> None:
     treatment = run_arm(capture, password, treatment=True)
 
     passed = (
-        control["status"] == "completed"
-        and treatment["status"] == "completed"
-        and control["baseline_auth"] == "authentication_rejected"
-        and treatment["baseline_auth"] == "authentication_rejected"
-        and control["final_auth"] == "authentication_rejected"
-        and treatment["final_auth"] == "authenticated"
-        and control["cleanup"] == "completed"
-        and treatment["cleanup"] == "completed"
+        control.get("status") == "completed"
+        and treatment.get("status") == "completed"
+        and control.get("baseline_auth") == "authentication_rejected"
+        and treatment.get("baseline_auth") == "authentication_rejected"
+        and control.get("final_auth") == "authentication_rejected"
+        and treatment.get("final_auth") == "authenticated"
+        and control.get("cleanup") == "completed"
+        and treatment.get("cleanup") == "completed"
     )
 
     outcome = {
@@ -455,14 +526,19 @@ def main() -> None:
 
 
 def require_experiment_owner(container: str, project: str) -> None:
-    owner = checked(
-        [
-            "docker", "inspect",
-            "--format",
-            '{{index .Config.Labels "com.docker.compose.project"}}',
-            container,
-        ]
-    ).decode().strip()
+    owner = (
+        checked(
+            [
+                "docker",
+                "inspect",
+                "--format",
+                '{{index .Config.Labels "com.docker.compose.project"}}',
+                container,
+            ]
+        )
+        .decode()
+        .strip()
+    )
 
     if owner != project or not project.startswith("veritas-exp-"):
         raise RuntimeError(

@@ -16,6 +16,7 @@ class ExperimentProposal(BaseModel):
     predicted_outcome: str = Field(min_length=15)
     falsifying_outcome: str = Field(min_length=15)
 
+
 @tool(args_schema=ExperimentProposal)
 def propose_experiment(
     kind: Literal[
@@ -28,7 +29,7 @@ def propose_experiment(
     falsifying_outcome: str,
 ) -> str:
     """Propose one controlled experiment for the Miniflux failure.
-    
+
     Allowed experiment kinds:
     - retstart_only_control: Restart an unchanged disposable clone.
     - reconcile_database_credential: Align the PostgreSQL role credential

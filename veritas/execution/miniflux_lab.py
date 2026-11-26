@@ -2,8 +2,13 @@ import hashlib
 import json
 import os
 import subprocess
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
+
+from veritas.execution.miniflux_identity import (
+    ConfiguredDatabaseIdentity,
+    resolve_miniflux_identity,
+)
 
 SOURCE_PROJECT = "veritas-failing"
 SOURCE_CONTAINER = "veritas-failing-db-1"
@@ -35,8 +40,36 @@ def _capture_command(arguments: list[str], destination: Path) -> str:
 
     return hashlib.sha256(result.stdout).hexdigest()
 
-def capture_failing_state() -> dict:
+
+def _source_database_container_id() -> str:
+    result = subprocess.run(
+        [
+            "docker",
+            "inspect",
+            "--format",
+            "{{.Id}}",
+            SOURCE_CONTAINER,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=True,
+    )
+
+    container_id = result.stdout.strip()
+    if not container_id:
+        raise RuntimeError("Source database container identity missing")
+
+    return container_id
+
+
+def capture_failing_state(
+    expected_identity: ConfiguredDatabaseIdentity,
+) -> dict:
     """Capture a known local fixture without modifying its containers."""
+
+    if resolve_miniflux_identity() != expected_identity:
+        raise RuntimeError("Application configuration changed before state capture")
 
     PRIVATE_ROOT.mkdir(mode=0o700, exist_ok=True)
 
@@ -51,7 +84,7 @@ def capture_failing_state() -> dict:
             "docker",
             "inspect",
             "--format",
-            "{{index .Config.Labels \"com.docker.compose.project\"}}",
+            '{{index .Config.Labels "com.docker.compose.project"}}',
             SOURCE_CONTAINER,
         ],
         capture_output=True,
@@ -63,7 +96,9 @@ def capture_failing_state() -> dict:
     if inspect.stdout.strip() != SOURCE_PROJECT:
         raise RuntimeError("Unexpected source container ownership")
 
-    run_id = datetime.now(datetime.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    source_database_id = _source_database_container_id()
+
+    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     directory = PRIVATE_ROOT / run_id
     directory.mkdir(mode=0o700)
 
@@ -72,24 +107,38 @@ def capture_failing_state() -> dict:
 
     database_sha = _capture_command(
         [
-            "docker", "exec", SOURCE_CONTAINER,
+            "docker",
+            "exec",
+            SOURCE_CONTAINER,
             "pg_dump",
-            "--username", DATABASE_USER,
-            "--format", "custom",
-            "--dbname", DATABASE,
+            "--username",
+            DATABASE_USER,
+            "--format",
+            "custom",
+            "--dbname",
+            DATABASE,
         ],
         database_file,
     )
 
     roles_sha = _capture_command(
         [
-            "docker", "exec", SOURCE_CONTAINER,
+            "docker",
+            "exec",
+            SOURCE_CONTAINER,
             "pg_dumpall",
-            "--username", DATABASE_USER,
+            "--username",
+            DATABASE_USER,
             "--roles-only",
         ],
         roles_file,
     )
+
+    if _source_database_container_id() != source_database_id:
+        raise RuntimeError("Source database container changed during capture")
+
+    if resolve_miniflux_identity() != expected_identity:
+        raise RuntimeError("Application configuration changed during capture")
 
     manifest = {
         "run_id": run_id,
@@ -98,6 +147,9 @@ def capture_failing_state() -> dict:
         "database_sha256": database_sha,
         "roles_sha256": roles_sha,
         "status": "captured",
+        "source_app_container_id": expected_identity.source_container_id,
+        "source_database_container_id": source_database_id,
+        "captured_at_utc": datetime.now(UTC).isoformat(),
     }
 
     manifest_file = directory / "manifest.json"
@@ -112,5 +164,7 @@ def capture_failing_state() -> dict:
         "roles_captured": True,
     }
 
+
 if __name__ == "__main__":
-    print(json.dumps(capture_failing_state(), indent=2))
+    identity = resolve_miniflux_identity()
+    print(json.dumps(capture_failing_state(identity), indent=2))

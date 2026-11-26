@@ -1,5 +1,4 @@
 import argparse
-import getpass
 
 from langchain_core.messages import AIMessage, ToolMessage
 from rich.console import Console
@@ -7,20 +6,22 @@ from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.table import Table
 
-from veritas.evidence_check import (
-    has_experiment_proposal,
-    missing_evidence,
-)
+from veritas.application.investigate import run_investigation
 from veritas.execution.admission import (
     ExperimentAdmissionError,
     admit_experiment,
 )
 from veritas.execution.credential_experiment import execute_experiment
+from veritas.execution.miniflux_identity import (
+    resolve_miniflux_identity,
+)
+from veritas.execution.miniflux_lab import capture_failing_state
 from veritas.interpretation import (
     interpret_experiment,
     load_experiment_result,
 )
 from veritas.investigator import build_investigator
+from veritas.proposal_daignostics import summarize_proposal_attempts
 
 console = Console()
 
@@ -40,7 +41,6 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    
     if args.execute and args.interpret_run:
         parser.error("--execute and --interpret-run cannot be combined")
 
@@ -70,9 +70,7 @@ def main() -> None:
                 "[bold]Miniflux recovery verified:[/] No",
                 title="VERITAS — Independent Experiment Assessment",
                 border_style=(
-                    "green"
-                    if observations["database_contrast_supported"]
-                    else "yellow"
+                    "green" if observations["database_contrast_supported"] else "yellow"
                 ),
             )
         )
@@ -86,7 +84,6 @@ def main() -> None:
             )
         )
         return
-
 
     if args.command != "investigate":
         return
@@ -109,115 +106,50 @@ def main() -> None:
         "[cyan]Investigating environments...",
         spinner="dots",
     ) as status:
-        result = agent.invoke(
-            {
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": (
-                            "Miniflux works in veritas-good but fails "
-                            "in veritas-failing. Investigate the "
-                            "difference using your tools. Produce "
-                            "an evidence-backed preliminary assessment "
-                            "and propose a controlled diagnostic "
-                            "experiment."
-                        ),
-                    }
-                ]
-            },
-            config={"recursion_limit": 16},
-        )
+        outcome = run_investigation(agent)
 
-        missing = missing_evidence(result["messages"])
+        result = {"messages": outcome.messages}
+        remaining = outcome.missing_evidence
 
-        if missing:
-            console.print(
-                "\n[yellow]Evidence incomplete.[/] "
-                "Requesting one additional investigation pass."
-            )
-
-            for item in missing:
-                console.print(f"  [yellow]•[/] {item}")
-
-            continuation = (
-                "Your preliminary investigation is missing these required "
-                "observations:\n"
-                + "\n".join(f"- {item}" for item in missing)
-                + "\n\nCollect the missing observations using the "
-                "available tools, then revise your report. "
-                "If an observation remains unavailable, state that "
-                "explicitly. Do not claim it was collected."
-            )
-
-            with console.status(
-                "[cyan]Collecting missing evidence...",
-                spinner="dots",
-            ):
-                result = agent.invoke(
-                    {
-                        "messages": [
-                            *result["messages"],
-                            {
-                                "role": "user",
-                                "content": continuation,
-                            },
-                        ]
-                    },
-                    config={"recursion_limit": 16},
-                )
-        remaining = missing_evidence(result["messages"])
+        if outcome.requested_additional_evidence:
+            console.print("[yellow]Additional evidence was requsted.[/]")
 
         if remaining:
-            console.print(
-                "\n[red]Evidence remains incomplete.[/] "
-                "Investigation not accepted as complete."
-            )
+            console.print("[red]Evidence remains incomplete.[/]")
             for item in remaining:
                 console.print(f"  [red]•[/] {item}")
 
         else:
-            console.print("\n[green]Required evidence collected.[/]")
+            console.print("[green]Required evidence collected.[/]")
 
-        if not has_experiment_proposal(result["messages"]):
-            console.print(
-                "\n[yellow]Structured experiment proposal missing.[/]"
-            )
+        if outcome.requested_proposal:
+            console.print("[yellow]Additional proposal submission was requested.[/]")
 
-            with console.status(
-                "[cyan]Requesting experiment proposal...",
-                spinner="dots",
-            ):
-                result = agent.invoke(
-                    {
-                        "messages": [
-                            *result["messages"],
-                            {
-                                "role": "user",
-                                "content": (
-                                    "Submit exactly one experiment using "
-                                    "the propose_experiment tool now. "
-                                    "Choose the experiment that best "
-                                    "distinguishes your leading hypothesis. "
-                                    "Do not execute anything."
-                                ),
-                            },
-                        ]
-                    },
-                    config={"recursion_limit": 16},
-                )
-
-        proposal_recorded = has_experiment_proposal(
-            result["messages"]
-        )
-
-        if proposal_recorded:
-            console.print(
-                "[green]Structured experiment proposal recorded.[/]"
-        )
+        if outcome.proposal_recorded:
+            console.print("[green]Structured experiment proposal recorded.[/]")
         else:
-            console.print(
-                "[red]Structured experiment proposal missing.[/]"
-            )
+            console.print("[red]Structured experiment proposal missing.[/]")
+
+        diagnostics = summarize_proposal_attempts(outcome.messages)
+
+        console.print(
+            "[dim]Proposal attempts: "
+            f"{diagnostics['attempts']} | "
+            f"Successful: {diagnostics['successful']} | "
+            f"Failed: {diagnostics['failed']} | "
+            f"Missing/ambiguous: "
+            f"{diagnostics['missing_or_ambiguous']}[/]"
+        )
+
+        console.print("\n[bold]Authentication observations[/]")
+
+        for environment, observation in outcome.authentication.items():
+            console.print(f"  {environment}: {observation}")
+
+        if outcome.authentication_ready:
+            console.print("[green]Live authentication contrast established.[/]")
+        else:
+            console.print("[yellow]Live authentication contrast unavailable.[/]")
 
         if args.execute:
             if remaining:
@@ -226,12 +158,17 @@ def main() -> None:
                 )
                 raise SystemExit(1)
 
+            if not outcome.authentication_ready:
+                console.print(
+                    "[red]Execution blocked: live authentication "
+                    "contrast has not been established.[/]"
+                )
+                raise SystemExit(1)
+
             try:
                 proposal = admit_experiment(result["messages"])
             except ExperimentAdmissionError as exc:
-                console.print(
-                    f"[red]Experiment admission rejected:[/] {exc}"
-                )
+                console.print(f"[red]Experiment admission rejected:[/] {exc}")
                 raise SystemExit(1) from exc
 
             if proposal.kind != "reconcile_database_credential":
@@ -257,17 +194,36 @@ def main() -> None:
 
             console.print(
                 Panel(
-                    "[bold]Additional access required[/]\n\n"
-                    "Enter the synthetic database password for "
-                    "the Miniflux experiment.\n\n"
-                    "[dim]The credential is passed to trusted Python "
-                    "code, not to the AI model.[/]",
-                    title="VERITAS — Credential Required",
-                    border_style="yellow",
+                    "[bold]Resolving configured application identity[/]\n\n"
+                    "VERITAS will use the existing Miniflux database "
+                    "configuration through its trusted local resolver.\n\n"
+                    "[dim]The credential will not be supplied to "
+                    "the AI model or displayed in the terminal.[/]",
+                    title="VERITAS — Identity Resolution",
+                    border_style="cyan",
                 )
             )
 
-            password = getpass.getpass("Database password: ")
+            identity = resolve_miniflux_identity()
+
+            console.print("[cyan]Capturing fresh source database state...[/]")
+
+            capture = capture_failing_state(identity)
+            capture_id = capture["run_id"]
+
+            console.print(
+                f"[green]Source state captured.[/]\n[dim]Capture ID: {capture_id}[/]"
+            )
+
+            if resolve_miniflux_identity() != identity:
+                raise RuntimeError("Application configuration changed after capture")
+
+            console.print(
+                "[green]Configured identity resolved.[/]\n"
+                f"[dim]Source: {identity.source_project} / miniflux[/]\n"
+                f"[dim]Database: {identity.database}[/]\n"
+                "[dim]Credential: protected[/]"
+            )
 
             with console.status(
                 "[cyan]Executing controlled experiment...",
@@ -275,18 +231,26 @@ def main() -> None:
             ):
                 experiment_result = execute_experiment(
                     proposal,
-                    capture_id="20261126T133902883311Z",
-                    password=password,
+                    capture_id=capture_id,
+                    password=identity.password,
+                    source_app_container_id=identity.source_container_id,
                 )
 
+            
             console.print(
                 Panel(
-                    f"[bold]Control:[/] "
-                    f"{experiment_result['control'].get('final_auth')}\n"
-                    f"[bold]Treatment:[/] "
-                    f"{experiment_result['treatment'].get('final_auth')}\n"
-                    f"[bold]Contrast passed:[/] "
+                    f"[bold]Control authentication:[/] "
+                    f"{experiment_result['control'].get('final_auth', 'unknown')}\n"
+                    f"[bold]Treatment authentication:[/] "
+                    f"{experiment_result['treatment'].get('final_auth', 'unknown')}\n"
+                    f"[bold]Database contrast passed:[/] "
                     f"{experiment_result['contrast_passed']}\n"
+                    f"[bold]Control application:[/] "
+                    f"{experiment_result['control'].get('application_readiness', 'not_tested')}\n"
+                    f"[bold]Treatment application:[/] "
+                    f"{experiment_result['treatment'].get('application_readiness', 'not_tested')}\n"
+                    f"[bold]Application recovery verified:[/] "
+                    f"{experiment_result.get('application_recovery_passed', False)}\n"
                     f"[bold]Control cleanup:[/] "
                     f"{experiment_result['control']['cleanup']}\n"
                     f"[bold]Treatment cleanup:[/] "
@@ -294,20 +258,18 @@ def main() -> None:
                     title="VERITAS — Verified Experiment Results",
                     border_style=(
                         "green"
-                        if experiment_result["contrast_passed"]
+                        if experiment_result.get("application_recovery_passed", False)
                         else "red"
                     ),
                 )
             )
 
-            
+
             with console.status(
                 "[cyan]Interpreting experimental evidence...",
                 spinner="dots",
             ):
-                observations, interpretation = interpret_experiment(
-                    experiment_result
-                )
+                observations, interpretation = interpret_experiment(experiment_result)
 
             console.print(
                 Panel(
@@ -324,8 +286,6 @@ def main() -> None:
                     "the required database contrast.[/]"
                 )
                 raise SystemExit(1)
-
-
 
         activity = Table(
             title="Investgation Activity",

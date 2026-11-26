@@ -9,64 +9,69 @@ from veritas.experiments import ExperimentProposal
 class ExperimentAdmissionError(Exception):
     """An agent proposal cannot be admitted for execution."""
 
-def admit_experiment(messages: list) -> ExperimentProposal:
-    """Extract exactly one successfully recorded experiment proposal."""
 
-    proposals = {}
+def admit_experiment(messages: list) -> ExperimentProposal:
+    """Admit exactly one successfully recorded experiment proposal."""
+
+    calls = []
     results = {}
-    proposal_count = 0
 
     for message in messages:
         if isinstance(message, AIMessage):
             for call in message.tool_calls:
                 if call["name"] == "propose_experiment":
-                    proposal_count += 1
-                    proposals[call["id"]] = call
+                    calls.append(call)
 
         elif isinstance(message, ToolMessage):
+            if message.tool_call_id in results:
+                raise ExperimentAdmissionError("Duplicate tool result ID")
+
             results[message.tool_call_id] = message
 
-    if proposal_count != 1:
-        raise ExperimentAdmissionError(
-            "Exactly one experiment proposal is required"
-        )
+    admitted = []
 
-    call_id, call = next(iter(proposals.items()))
-    result = results.get(call_id)
+    for call in calls:
+        result = results.get(call["id"])
 
-    if result is None or result.status == "error":
-        raise ExperimentAdmissionError(
-            "Experiment proposal was not successfully recorded"
-        )
+        if result is None:
+            raise ExperimentAdmissionError("Experiment proposal result missing")
 
-    try:
-        payload = json.loads(result.content)
+        if result.name is not None and result.name != "propose_experiment":
+            raise ExperimentAdmissionError("Experiment proposal tool result mismatch")
 
-        if (
-            payload.get("status") != "proposed"
-            or payload.get("execution") != "not_performed"
-        ):
+        if result.status == "error":
+            # A failed tool invocation is not an admitted proposal.
+            continue
+
+        try:
+            payload = json.loads(result.content)
+
+            if not isinstance(payload, dict):
+                raise TypeError("Invalid proposal envelope")
+
+            if (
+                payload.get("status") != "proposed"
+                or payload.get("execution") != "not_performed"
+            ):
+                raise ValueError("Unexpected proposal status")
+
+            recorded = ExperimentProposal.model_validate(payload["experiment"])
+
+            submitted = ExperimentProposal.model_validate(call["args"])
+
+            if recorded != submitted:
+                raise ValueError("Proposal mismatch")
+
+        except (TypeError, ValueError, KeyError, ValidationError) as exc:
             raise ExperimentAdmissionError(
-                "Unexpected experiment proposal status"
-            )
+                "Invalid successful experiment proposal"
+            ) from exc
 
-        proposal = ExperimentProposal.model_validate(
-            payload["experiment"]
-        )
+        admitted.append(recorded)
 
-        submitted = ExperimentProposal.model_validate(
-            call["args"]
-        )
-
-        if proposal != submitted:
-            raise ExperimentAdmissionError(
-                "Recorded proposal differs from submitted proposal"
-            )
-
-    except (TypeError, ValueError, KeyError, ValidationError) as exc:
+    if len(admitted) != 1:
         raise ExperimentAdmissionError(
-            "Invalid experiment proposal"
-        ) from exc
+            "Exactly one successful experiment proposal is required"
+        )
 
-    return proposal
-            
+    return admitted[0]

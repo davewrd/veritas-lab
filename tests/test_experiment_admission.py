@@ -1,4 +1,3 @@
-
 import json
 
 import pytest
@@ -73,4 +72,105 @@ def test_rejects_modified_recorded_proposal():
     messages[1].content = json.dumps(payload)
 
     with pytest.raises(ExperimentAdmissionError):
+        admit_experiment(messages)
+
+
+from veritas.experiments import ExperimentProposal
+
+
+def valid_proposal():
+    return ExperimentProposal(
+        kind="reconcile_database_credential",
+        hypothesis="The persisted database credential differs from configuration.",
+        rationale="Authentication rejection is consistent with credential drift.",
+        predicted_outcome="Treatment authentication succeeds while control fails.",
+        falsifying_outcome="Treatment authentication continues to fail.",
+    )
+
+
+def proposal_call(call_id, proposal):
+    return {
+        "name": "propose_experiment",
+        "args": proposal.model_dump(),
+        "id": call_id,
+        "type": "tool_call",
+    }
+
+
+def successful_result(call_id, proposal):
+    return ToolMessage(
+        name="propose_experiment",
+        tool_call_id=call_id,
+        content=json.dumps(
+            {
+                "status": "proposed",
+                "execution": "not_performed",
+                "experiment": proposal.model_dump(),
+            }
+        ),
+    )
+
+
+def test_failed_attempt_followed_by_success_is_admitted():
+    proposal = valid_proposal()
+
+    messages = [
+        AIMessage(
+            content="",
+            tool_calls=[proposal_call("failed-1", proposal)],
+        ),
+        ToolMessage(
+            name="propose_experiment",
+            tool_call_id="failed-1",
+            content="Tool validation failed",
+            status="error",
+        ),
+        AIMessage(
+            content="",
+            tool_calls=[proposal_call("valid-2", proposal)],
+        ),
+        successful_result("valid-2", proposal),
+    ]
+
+    assert admit_experiment(messages) == proposal
+
+
+def test_two_successful_proposals_are_rejected():
+    proposal = valid_proposal()
+
+    messages = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                proposal_call("first", proposal),
+                proposal_call("second", proposal),
+            ],
+        ),
+        successful_result("first", proposal),
+        successful_result("second", proposal),
+    ]
+
+    with pytest.raises(
+        ExperimentAdmissionError,
+        match="Exactly one successful",
+    ):
+        admit_experiment(messages)
+
+
+def test_duplicate_tool_results_are_rejected():
+    proposal = valid_proposal()
+
+    messages = [
+        AIMessage(
+            content="",
+            tool_calls=[proposal_call("same-id", proposal)],
+        ),
+        successful_result("same-id", proposal),
+        successful_result("same-id", proposal),
+    ]
+
+    with pytest.raises(
+        ExperimentAdmissionError,
+        match="Duplicate tool result",
+    ):
         admit_experiment(messages)

@@ -1,10 +1,10 @@
-
 import json
 import re
 from pathlib import Path
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from veritas.domain.assessment import assess_experiment
 from veritas.investigator import build_model
 
 PRIVATE_ROOT = Path(".veritas-private/runs")
@@ -24,9 +24,11 @@ Explain:
 Rules:
 - Never invent observations.
 - Never claim the original environment was changed.
-- Never claim Miniflux application recovery was verified.
-- Never claim full data preservation was verified.
 - Never claim production remediation is approved.
+- Claim Miniflux application readiness recovery only when the
+  independent assessment explicitly verifies it.
+- Do not equate HTTP healthcheck success with complete application
+  functionality or data integrity.
 - Distinguish database authentication from application functionality.
 - A successful credential reconciliation does not prove
   how the historical credential mismatch was introduced.
@@ -51,64 +53,56 @@ def load_experiment_result(run_id: str) -> dict:
     if result.get("run_id") != run_id:
         raise ValueError("Experiment run identity mismatch")
 
-    if result.get("scope") != "database_authentication_contrast_only":
+    if result.get("scope") not in (
+        "database_authentication_contrast_only",
+        "miniflux_application_recovery",
+    ):
         raise ValueError("Unsupported experiment result scope")
 
     return result
 
 
 def verified_observations(result: dict) -> dict:
-    """Prepare a narrow, secret-free interpretation payload."""
+    """Project a deterministic assessment into a secret-free model payload."""
 
-    control = result["control"]
-    treatment = result["treatment"]
-
-    checks = {
-        "control_completed": control["status"] == "completed",
-        "treatment_completed": treatment["status"] == "completed",
-        "control_baseline_rejected": (
-            control.get("baseline_auth") == "authentication_rejected"
-        ),
-        "treatment_baseline_rejected": (
-            treatment.get("baseline_auth") == "authentication_rejected"
-        ),
-        "control_remained_rejected": (
-            control.get("final_auth") == "authentication_rejected"
-        ),
-        "treatment_authenticated": (
-            treatment.get("final_auth") == "authenticated"
-        ),
-        "control_user_count_preserved": (
-            control.get("initial_users") == control.get("final_users")
-            and isinstance(control.get("initial_users"), int)
-        ),
-        "treatment_user_count_preserved": (
-            treatment.get("initial_users") == treatment.get("final_users")
-            and isinstance(treatment.get("initial_users"), int)
-        ),
-        "control_cleanup_completed": (
-            control.get("cleanup") == "completed"
-        ),
-        "treatment_cleanup_completed": (
-            treatment.get("cleanup") == "completed"
-        ),
-    }
-
-    contrast_supported = all(checks.values())
+    assessment = assess_experiment(result)
 
     return {
-        "scope": "database_authentication_contrast_only",
+        "scope": result["scope"],
         "experiment_kind": result.get(
             "experiment_kind", "reconcile_database_credential"
         ),
-        "checks": checks,
-        "database_contrast_supported": contrast_supported,
-        "miniflux_application_recovery_verified": False,
+        "checks": assessment.checks,
+        # Preserve the existing all-checks required contract.
+        "database_contrast_supported": assessment.overall_verified,
+        # More precise experimental findings
+        "reproduction_valid": assessment.reproduction_valid,
+        "authentication_contrast_observed": (
+            assessment.authentication_contrast_supported
+        ),
+        "user_counts_preserved": assessment.user_counts_preserved,
+        "cleanup_completed": assessment.cleanup_completed,
+        "miniflux_application_recovery_verified": (
+            assessment.application_recovery_supported
+        ),
+        "control_application_readiness": result["control"].get(
+            "application_readiness", "not_tested"
+        ),
+        "treatment_application_readiness": result["treatment"].get(
+            "application_readiness", "not_tested"
+        ),
         "complete_data_preservation_verified": False,
         "original_environment_modified": False,
         "interpretation_limit": (
-            "Only database authentication was compared in the "
-            "disposable experimental environments."
+            "Database authentication and Miniflux HTTP readiness were "
+            "compared in disposable experimental environments." 
+            "Complete application functionality and data preservation "
+            "were not verified."
+            if result["scope"] == "miniflux_application_recovery"
+            else (
+                "Only database authentication was compared in the "
+                "disposable experimental environments."
+            )
         ),
     }
 
