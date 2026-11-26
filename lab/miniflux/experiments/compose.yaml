@@ -1,0 +1,38 @@
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${VERITAS_BOOTSTRAP_PASSWORD:?required}
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    networks:
+      - experiment
+
+  miniflux:
+    image: miniflux/miniflux:2.2.6
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${VERITAS_DATABASE_URL:?required}
+      RUN_MIGRATIONS: "1"
+      CREATE_ADMIN: "1"
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: ${VERITAS_ADMIN_PASSWORD:?required}
+    networks:
+      - experiment
+
+networks:
+  experiment:
+    internal: true
+
+volumes:
+  postgres-data:

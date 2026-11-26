@@ -1,4 +1,5 @@
 import argparse
+import getpass
 
 from langchain_core.messages import AIMessage, ToolMessage
 from rich.console import Console
@@ -10,6 +11,15 @@ from veritas.evidence_check import (
     has_experiment_proposal,
     missing_evidence,
 )
+from veritas.execution.admission import (
+    ExperimentAdmissionError,
+    admit_experiment,
+)
+from veritas.execution.credential_experiment import execute_experiment
+from veritas.interpretation import (
+    interpret_experiment,
+    load_experiment_result,
+)
 from veritas.investigator import build_investigator
 
 console = Console()
@@ -18,7 +28,65 @@ console = Console()
 def main() -> None:
     parser = argparse.ArgumentParser(prog="veritas")
     parser.add_argument("command", choices=["investigate"])
+    parser.add_argument(
+        "--execute",
+        action="store_true",
+        help="Execute an admitted experiment in a disposable lab",
+    )
+    parser.add_argument(
+        "--interpret-run",
+        metavar="RUN_ID",
+        help="Interpret a previoulsy recorded experiment without executing it",
+    )
     args = parser.parse_args()
+
+    
+    if args.execute and args.interpret_run:
+        parser.error("--execute and --interpret-run cannot be combined")
+
+    if args.interpret_run:
+        console.print(
+            Panel.fit(
+                "[bold bright_green]VERITAS LAB[/]\n"
+                "[dim]Post-Experiment Interpretation[/]",
+                border_style="green",
+            )
+        )
+
+        stored_result = load_experiment_result(args.interpret_run)
+
+        with console.status(
+            "[cyan]Interpreting verified observations...",
+            spinner="dots",
+        ):
+            observations, report = interpret_experiment(stored_result)
+
+        console.print(
+            Panel(
+                f"[bold]Run:[/] {args.interpret_run}\n"
+                "[bold]Scope:[/] Database authentication only\n"
+                f"[bold]Contrast supported:[/] "
+                f"{observations['database_contrast_supported']}\n"
+                "[bold]Miniflux recovery verified:[/] No",
+                title="VERITAS — Independent Experiment Assessment",
+                border_style=(
+                    "green"
+                    if observations["database_contrast_supported"]
+                    else "yellow"
+                ),
+            )
+        )
+
+        console.print(
+            Panel(
+                Markdown(report),
+                title="VERITAS — AI Interpretation",
+                border_style="cyan",
+                padding=(1, 2),
+            )
+        )
+        return
+
 
     if args.command != "investigate":
         return
@@ -40,7 +108,7 @@ def main() -> None:
     with console.status(
         "[cyan]Investigating environments...",
         spinner="dots",
-    ):
+    ) as status:
         result = agent.invoke(
             {
                 "messages": [
@@ -151,6 +219,114 @@ def main() -> None:
                 "[red]Structured experiment proposal missing.[/]"
             )
 
+        if args.execute:
+            if remaining:
+                console.print(
+                    "[red]Execution blocked: required evidence is missing.[/]"
+                )
+                raise SystemExit(1)
+
+            try:
+                proposal = admit_experiment(result["messages"])
+            except ExperimentAdmissionError as exc:
+                console.print(
+                    f"[red]Experiment admission rejected:[/] {exc}"
+                )
+                raise SystemExit(1) from exc
+
+            if proposal.kind != "reconcile_database_credential":
+                console.print(
+                    "[yellow]The selected experiment is not yet "
+                    "supported by the trusted executor.[/]"
+                )
+                raise SystemExit(1)
+
+            status.stop()
+
+            console.print(
+                Panel(
+                    f"[bold]Selected experiment:[/] {proposal.kind}\n\n"
+                    f"[bold]Hypothesis:[/] {proposal.hypothesis}\n\n"
+                    "[dim]The trusted runner will create fresh "
+                    "disposable Docker resources and will not modify "
+                    "the original environments.[/]",
+                    title="VERITAS — Experiment Admission",
+                    border_style="cyan",
+                )
+            )
+
+            console.print(
+                Panel(
+                    "[bold]Additional access required[/]\n\n"
+                    "Enter the synthetic database password for "
+                    "the Miniflux experiment.\n\n"
+                    "[dim]The credential is passed to trusted Python "
+                    "code, not to the AI model.[/]",
+                    title="VERITAS — Credential Required",
+                    border_style="yellow",
+                )
+            )
+
+            password = getpass.getpass("Database password: ")
+
+            with console.status(
+                "[cyan]Executing controlled experiment...",
+                spinner="dots",
+            ):
+                experiment_result = execute_experiment(
+                    proposal,
+                    capture_id="20261126T133902883311Z",
+                    password=password,
+                )
+
+            console.print(
+                Panel(
+                    f"[bold]Control:[/] "
+                    f"{experiment_result['control'].get('final_auth')}\n"
+                    f"[bold]Treatment:[/] "
+                    f"{experiment_result['treatment'].get('final_auth')}\n"
+                    f"[bold]Contrast passed:[/] "
+                    f"{experiment_result['contrast_passed']}\n"
+                    f"[bold]Control cleanup:[/] "
+                    f"{experiment_result['control']['cleanup']}\n"
+                    f"[bold]Treatment cleanup:[/] "
+                    f"{experiment_result['treatment']['cleanup']}",
+                    title="VERITAS — Verified Experiment Results",
+                    border_style=(
+                        "green"
+                        if experiment_result["contrast_passed"]
+                        else "red"
+                    ),
+                )
+            )
+
+            
+            with console.status(
+                "[cyan]Interpreting experimental evidence...",
+                spinner="dots",
+            ):
+                observations, interpretation = interpret_experiment(
+                    experiment_result
+                )
+
+            console.print(
+                Panel(
+                    Markdown(interpretation),
+                    title="VERITAS — Post-Experiment AI Interpretation",
+                    border_style="cyan",
+                    padding=(1, 2),
+                )
+            )
+
+            if not observations["database_contrast_supported"]:
+                console.print(
+                    "[red]The independent verifier did not establish "
+                    "the required database contrast.[/]"
+                )
+                raise SystemExit(1)
+
+
+
         activity = Table(
             title="Investgation Activity",
             show_header=True,
@@ -201,10 +377,17 @@ def main() -> None:
         else:
             console.print("[yellow]No final investigation report produced.[/]")
 
-        console.print(
-            f"\n[dim]Tool results: {step} | "
-            "Evidence is preliminary; no experiment executed.[/]"
-        )
+        if args.execute:
+            console.print(
+                f"\n[dim]Tool results: {step} | "
+                "Database experiment completed; "
+                "application recovery not yet verified.[/]"
+            )
+        else:
+            console.print(
+                f"\n[dim]Tool results: {step} | "
+                "Evidence is preliminary; no experiment executed.[/]"
+            )
 
 
 if __name__ == "__main__":
