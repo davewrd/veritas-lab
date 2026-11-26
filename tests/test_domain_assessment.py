@@ -75,14 +75,41 @@ def test_boolean_is_not_accepted_as_user_count():
     assert assessment.overall_verified is False
 
 
+
 def test_application_recovery_supported():
     result = successful_result()
+
     result["control"]["application_readiness"] = "failed"
+    result["control"]["application_diagnostics"] = {
+        "reason": "application_exited",
+    }
+
     result["treatment"]["application_readiness"] = "ready"
+    result["treatment"]["application_diagnostics"] = {
+        "reason": "http_200",
+    }
 
     assessment = assess_experiment(result)
 
     assert assessment.application_recovery_supported is True
+
+
+def test_application_recovery_not_supported_when_control_probe_failed():
+    result = successful_result()
+
+    result["control"]["application_readiness"] = "indeterminate"
+    result["control"]["application_diagnostics"] = {
+        "reason": "probe_execution_failed",
+    }
+
+    result["treatment"]["application_readiness"] = "ready"
+    result["treatment"]["application_diagnostics"] = {
+        "reason": "http_200",
+    }
+
+    assessment = assess_experiment(result)
+
+    assert assessment.application_recovery_supported is False
 
 
 def test_application_recovery_requires_treatment_readiness():

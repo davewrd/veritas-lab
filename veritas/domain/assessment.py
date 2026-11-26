@@ -74,9 +74,13 @@ def assess_experiment(result: dict[str, Any]) -> ExperimentAssessment:
     )
 
     application_recovery_supported = (
-        authentication_contrast_supported
+        reproduction_valid
+        and authentication_contrast_supported
         and control.get("application_readiness") == "failed"
+        and control.get("application_diagnostics", {}).get("reason")
+        == "application_exited"
         and treatment.get("application_readiness") == "ready"
+        and treatment.get("application_diagnostics", {}).get("reason") == "http_200"
     )
 
     return ExperimentAssessment(

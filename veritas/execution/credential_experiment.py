@@ -7,6 +7,7 @@ import secrets
 import subprocess
 import time
 import uuid
+from dataclasses import asdict
 from pathlib import Path
 
 from veritas.experiments import ExperimentProposal
@@ -354,11 +355,14 @@ def run_arm(
             verify_miniflux_readiness,
         )
 
-        result["application_readiness"] = verify_miniflux_readiness(
+        observation = verify_miniflux_readiness(
             project,
             env,
             password,
         )
+
+        result["application_readiness"] = observation.status
+        result["application_diagnostics"] = asdict(observation)
 
         print(
             f"[{arm}] Application readiness: {result['application_readiness']}",
