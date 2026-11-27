@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import Any
 
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import BaseMessage
 
 from veritas.evidence_check import (
@@ -22,8 +23,17 @@ class InvestigationOutcome:
     authentication_ready: bool
 
 
-def run_investigation(agent: Any) -> InvestigationOutcome:
+def run_investigation(
+    agent: Any,
+    *,
+    callbacks: list[BaseCallbackHandler] | None = None,
+) -> InvestigationOutcome:
     """Run a bounded investigation and return its recorded outcome."""
+
+    config = {
+        "recursion_limit": 16,
+        "callbacks": callbacks or [],
+    }
 
     result = agent.invoke(
         {
@@ -41,7 +51,7 @@ def run_investigation(agent: Any) -> InvestigationOutcome:
                 }
             ]
         },
-        config={"recursion_limit": 16},
+        config=config,
     )
 
     messages = result["messages"]
@@ -66,7 +76,7 @@ def run_investigation(agent: Any) -> InvestigationOutcome:
                     {"role": "user", "content": continuation},
                 ]
             },
-            config={"recursion_limit": 16},
+            config=config,
         )
         messages = result["messages"]
 
@@ -89,7 +99,7 @@ def run_investigation(agent: Any) -> InvestigationOutcome:
                     },
                 ]
             },
-            config={"recursion_limit": 16},
+            config=config,
         )
         messages = result["messages"]
 

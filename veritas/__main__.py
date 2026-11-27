@@ -1,7 +1,6 @@
 import argparse
 
 from langchain_core.messages import AIMessage, ToolMessage
-from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.table import Table
@@ -21,9 +20,12 @@ from veritas.interpretation import (
     load_experiment_result,
 )
 from veritas.investigator import build_investigator
+from veritas.presentation.agent_activity import AgentActivityHandler
+from veritas.presentation.terminal import TerminalPresenter
 from veritas.proposal_daignostics import summarize_proposal_attempts
 
-console = Console()
+terminal = TerminalPresenter()
+console = terminal.console
 
 
 def main() -> None:
@@ -39,127 +41,124 @@ def main() -> None:
         metavar="RUN_ID",
         help="Interpret a previoulsy recorded experiment without executing it",
     )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Display detailed investigation diagnostics",
+    )
     args = parser.parse_args()
 
     if args.execute and args.interpret_run:
         parser.error("--execute and --interpret-run cannot be combined")
 
     if args.interpret_run:
-        console.print(
-            Panel.fit(
-                "[bold bright_green]VERITAS LAB[/]\n"
-                "[dim]Post-Experiment Interpretation[/]",
-                border_style="green",
-            )
-        )
+        terminal.banner("Post-Experiment Interpretation")
 
         stored_result = load_experiment_result(args.interpret_run)
 
-        with console.status(
-            "[cyan]Interpreting verified observations...",
-            spinner="dots",
+        terminal.section("Verification")
+        terminal.experiment_assessment(stored_result)
+
+        terminal.section("Model activity")
+
+        with terminal.operation(
+            "Generating structured interpretation",
+            "Structured interpretation generated",
         ):
-            observations, report = interpret_experiment(stored_result)
+            _, report = interpret_experiment(stored_result)
 
-        console.print(
-            Panel(
-                f"[bold]Run:[/] {args.interpret_run}\n"
-                "[bold]Scope:[/] Database authentication only\n"
-                f"[bold]Contrast supported:[/] "
-                f"{observations['database_contrast_supported']}\n"
-                "[bold]Miniflux recovery verified:[/] No",
-                title="VERITAS — Independent Experiment Assessment",
-                border_style=(
-                    "green" if observations["database_contrast_supported"] else "yellow"
-                ),
-            )
-        )
-
-        console.print(
-            Panel(
-                Markdown(report),
-                title="VERITAS — AI Interpretation",
-                border_style="cyan",
-                padding=(1, 2),
-            )
-        )
+        terminal.interpretation(report)
         return
 
     if args.command != "investigate":
         return
 
-    console.print(
-        Panel.fit(
-            "[bold bright_green]VERITAS LAB[/]\n"
-            "[dim]Autonomous Environment Investigation[/]",
-            border_style="green",
-        )
-    )
+    terminal.banner()
 
-    console.print(
-        "[cyan]Baseline[/]  veritas-good\n[cyan]Target[/]    veritas-failing\n"
-    )
+    terminal.section("Investigation")
+    terminal.detail("Baseline", "veritas-good")
+    terminal.detail("Target", "veritas-failing")
 
     agent = build_investigator()
+    activity_handler = AgentActivityHandler(terminal)
 
     with console.status(
         "[cyan]Investigating environments...",
         spinner="dots",
     ) as status:
-        outcome = run_investigation(agent)
+        outcome = run_investigation(
+            agent,
+            callbacks=[activity_handler],
+        )
+
+        status.stop()
+
+        terminal.completed("Investigation completed")
+
+        terminal.section("Investigation outcome")
 
         result = {"messages": outcome.messages}
+
         remaining = outcome.missing_evidence
 
         if outcome.requested_additional_evidence:
-            console.print("[yellow]Additional evidence was requsted.[/]")
+            terminal.warning("Additional evidence was requested")
 
         if remaining:
-            console.print("[red]Evidence remains incomplete.[/]")
+            terminal.warning("Required evidence remains incomplete")
             for item in remaining:
-                console.print(f"  [red]•[/] {item}")
-
+                terminal.detail("Missing", item)
         else:
-            console.print("[green]Required evidence collected.[/]")
+            terminal.completed("Required evidence collected")
 
         if outcome.requested_proposal:
-            console.print("[yellow]Additional proposal submission was requested.[/]")
+            terminal.warning("Additional proposal submission was requested")
 
         if outcome.proposal_recorded:
-            console.print("[green]Structured experiment proposal recorded.[/]")
+            terminal.completed("Structured experiment proposal recorded")
         else:
-            console.print("[red]Structured experiment proposal missing.[/]")
+            terminal.warning("Structured experiment proposal missing")
 
-        diagnostics = summarize_proposal_attempts(outcome.messages)
+        if args.verbose:
+            diagnostics = summarize_proposal_attempts(outcome.messages)
 
-        console.print(
-            "[dim]Proposal attempts: "
-            f"{diagnostics['attempts']} | "
-            f"Successful: {diagnostics['successful']} | "
-            f"Failed: {diagnostics['failed']} | "
-            f"Missing/ambiguous: "
-            f"{diagnostics['missing_or_ambiguous']}[/]"
-        )
-
-        console.print("\n[bold]Authentication observations[/]")
+            terminal.detail(
+                "Proposal attempts",
+                f"{diagnostics['attempts']} | "
+                f"Successful: {diagnostics['successful']} | "
+                f"Failed: {diagnostics['failed']} | "
+                f"Missing/ambiguous: {diagnostics['missing_or_ambiguous']}",
+            )
 
         for environment, observation in outcome.authentication.items():
-            console.print(f"  {environment}: {observation}")
+            terminal.detail(environment, observation)
 
         if outcome.authentication_ready:
-            console.print("[green]Live authentication contrast established.[/]")
+            terminal.completed("Live authentication contrast established")
         else:
-            console.print("[yellow]Live authentication contrast unavailable.[/]")
+            terminal.warning("Live authentication contrast unavailable")
+
+        if not args.execute and outcome.proposal_recorded:
+            try:
+                proposed_experiment = admit_experiment(
+                    outcome.messages,
+                )
+            except ExperimentAdmissionError:
+                terminal.warning(
+                    "Recorded proposal could not be validated",
+                )
+            else:
+                terminal.experiment_proposal(proposed_experiment)
 
         if args.execute:
             if remaining:
-                console.print(
+                terminal.render(
                     "[red]Execution blocked: required evidence is missing.[/]"
                 )
                 raise SystemExit(1)
 
             if not outcome.authentication_ready:
-                console.print(
+                terminal.render(
                     "[red]Execution blocked: live authentication "
                     "contrast has not been established.[/]"
                 )
@@ -168,185 +167,150 @@ def main() -> None:
             try:
                 proposal = admit_experiment(result["messages"])
             except ExperimentAdmissionError as exc:
-                console.print(f"[red]Experiment admission rejected:[/] {exc}")
+                terminal.render(f"[red]Experiment admission rejected:[/] {exc}")
                 raise SystemExit(1) from exc
 
             if proposal.kind != "reconcile_database_credential":
-                console.print(
+                terminal.render(
                     "[yellow]The selected experiment is not yet "
                     "supported by the trusted executor.[/]"
                 )
                 raise SystemExit(1)
 
-            status.stop()
+            terminal.section("Experiment admission")
+            terminal.completed("Experiment admitted")
 
-            console.print(
-                Panel(
-                    f"[bold]Selected experiment:[/] {proposal.kind}\n\n"
-                    f"[bold]Hypothesis:[/] {proposal.hypothesis}\n\n"
-                    "[dim]The trusted runner will create fresh "
-                    "disposable Docker resources and will not modify "
-                    "the original environments.[/]",
-                    title="VERITAS — Experiment Admission",
-                    border_style="cyan",
-                )
+            terminal.detail("Experiment", proposal.kind)
+            terminal.detail("Hypothesis", proposal.hypothesis)
+            terminal.detail(
+                "Execution scope",
+                "Disposable environments only",
             )
 
-            console.print(
-                Panel(
-                    "[bold]Resolving configured application identity[/]\n\n"
-                    "VERITAS will use the existing Miniflux database "
-                    "configuration through its trusted local resolver.\n\n"
-                    "[dim]The credential will not be supplied to "
-                    "the AI model or displayed in the terminal.[/]",
-                    title="VERITAS — Identity Resolution",
-                    border_style="cyan",
-                )
-            )
+            terminal.pending("Resolving configured application identity")
 
             identity = resolve_miniflux_identity()
 
-            console.print("[cyan]Capturing fresh source database state...[/]")
+            terminal.completed("Application identity resolved")
+            terminal.detail("Credential", "Protected")
+
+            terminal.section("Controlled experiment")
+            terminal.pending("Capturing fresh source database state")
 
             capture = capture_failing_state(identity)
             capture_id = capture["run_id"]
 
-            console.print(
-                f"[green]Source state captured.[/]\n[dim]Capture ID: {capture_id}[/]"
-            )
+            terminal.completed("Source database state captured")
+            terminal.detail("Capture ID", capture_id)
 
             if resolve_miniflux_identity() != identity:
                 raise RuntimeError("Application configuration changed after capture")
 
-            console.print(
-                "[green]Configured identity resolved.[/]\n"
-                f"[dim]Source: {identity.source_project} / miniflux[/]\n"
-                f"[dim]Database: {identity.database}[/]\n"
-                "[dim]Credential: protected[/]"
-            )
+            terminal.completed("Application configuration revalidated")
+            terminal.detail("Source", f"{identity.source_project} / miniflux")
+            terminal.detail("Database", identity.database)
 
-            with console.status(
-                "[cyan]Executing controlled experiment...",
-                spinner="dots",
+            with terminal.operation(
+                "Executing controlled experiment",
+                "Controlled experiment execution returned",
             ):
                 experiment_result = execute_experiment(
                     proposal,
                     capture_id=capture_id,
                     password=identity.password,
                     source_app_container_id=identity.source_container_id,
+                    progress=terminal.experiment_progress,
                 )
 
-            
-            console.print(
-                Panel(
-                    f"[bold]Control authentication:[/] "
-                    f"{experiment_result['control'].get('final_auth', 'unknown')}\n"
-                    f"[bold]Treatment authentication:[/] "
-                    f"{experiment_result['treatment'].get('final_auth', 'unknown')}\n"
-                    f"[bold]Database contrast passed:[/] "
-                    f"{experiment_result['contrast_passed']}\n"
-                    f"[bold]Control application:[/] "
-                    f"{experiment_result['control'].get('application_readiness', 'not_tested')}\n"
-                    f"[bold]Treatment application:[/] "
-                    f"{experiment_result['treatment'].get('application_readiness', 'not_tested')}\n"
-                    f"[bold]Application recovery verified:[/] "
-                    f"{experiment_result.get('application_recovery_passed', False)}\n"
-                    f"[bold]Control cleanup:[/] "
-                    f"{experiment_result['control']['cleanup']}\n"
-                    f"[bold]Treatment cleanup:[/] "
-                    f"{experiment_result['treatment']['cleanup']}",
-                    title="VERITAS — Verified Experiment Results",
-                    border_style=(
-                        "green"
-                        if experiment_result.get("application_recovery_passed", False)
-                        else "red"
-                    ),
-                )
-            )
+            terminal.section("Verification")
+            terminal.experiment_assessment(experiment_result)
 
+            terminal.section("Model activity")
 
-            with console.status(
-                "[cyan]Interpreting experimental evidence...",
-                spinner="dots",
+            with terminal.operation(
+                "Generating structured interpretation",
+                "Structured interpretation generated",
             ):
-                observations, interpretation = interpret_experiment(experiment_result)
-
-            console.print(
-                Panel(
-                    Markdown(interpretation),
-                    title="VERITAS — Post-Experiment AI Interpretation",
-                    border_style="cyan",
-                    padding=(1, 2),
+                observations, interpretation = interpret_experiment(
+                    experiment_result,
                 )
-            )
+
+            terminal.interpretation(interpretation)
 
             if not observations["database_contrast_supported"]:
-                console.print(
+                terminal.render(
                     "[red]The independent verifier did not establish "
                     "the required database contrast.[/]"
                 )
                 raise SystemExit(1)
 
-        activity = Table(
-            title="Investgation Activity",
-            show_header=True,
-            header_style="bold cyan",
-        )
-        activity.add_column("Step", justify="right")
-        activity.add_column("Tool")
-        activity.add_column("Environment")
-        activity.add_column("Result")
+        if args.verbose:
+            terminal.section("Detailed diagnostics")
 
-        calls = {}
-        step = 0
-        final_answer = ""
-
-        for message in result["messages"]:
-            if isinstance(message, AIMessage):
-                if message.tool_calls:
-                    for call in message.tool_calls:
-                        calls[call["id"]] = call
-                elif message.text.strip():
-                    final_answer = str(message.text)
-
-            elif isinstance(message, ToolMessage):
-                step += 1
-                call = calls.get(message.tool_call_id, {})
-                environment = call.get("args", {}).get("environment", "-")
-                failed = message.status == "error"
-
-                activity.add_row(
-                    str(step),
-                    message.name or "unknown",
-                    environment,
-                    "[red]ERROR[/]" if failed else "[green]Returned[/]",
-                )
-
-        console.print(activity)
-        console.print()
-
-        if final_answer:
-            console.print(
-                Panel(
-                    Markdown(final_answer),
-                    title="Investigation Report",
-                    border_style="cyan",
-                    padding=(1, 2),
-                )
+            activity = Table(
+                title="Investigation Activity",
+                show_header=True,
+                header_style="bold cyan",
             )
-        else:
-            console.print("[yellow]No final investigation report produced.[/]")
+            activity.add_column("Step", justify="right")
+            activity.add_column("Tool")
+            activity.add_column("Environment")
+            activity.add_column("Result")
 
-        if args.execute:
-            console.print(
-                f"\n[dim]Tool results: {step} | "
-                "Database experiment completed; "
-                "application recovery not yet verified.[/]"
-            )
-        else:
-            console.print(
-                f"\n[dim]Tool results: {step} | "
-                "Evidence is preliminary; no experiment executed.[/]"
+            calls = {}
+            step = 0
+            final_answer = ""
+
+            for message in outcome.messages:
+                if isinstance(message, AIMessage):
+                    if message.tool_calls:
+                        for call in message.tool_calls:
+                            calls[call["id"]] = call
+                    elif message.text.strip():
+                        final_answer = str(message.text)
+
+                elif isinstance(message, ToolMessage):
+                    step += 1
+                    call = calls.get(message.tool_call_id, {})
+                    environment = call.get("args", {}).get("environment", "-")
+
+                    if environment not in (
+                        "veritas-good",
+                        "veritas-failing",
+                        "-",
+                    ):
+                        environment = "Unrecognised"
+
+                    failed = message.status == "error"
+
+                    activity.add_row(
+                        str(step),
+                        message.name or "unknown",
+                        environment,
+                        "[red]ERROR[/]" if failed else "[green]Returned[/]",
+                    )
+
+            terminal.render(activity)
+            console.print()
+
+            if final_answer:
+                terminal.render(
+                    Panel(
+                        Markdown(final_answer),
+                        title="Preliminary Investigation Report",
+                        border_style="cyan",
+                        padding=(1, 2),
+                    )
+                )
+            else:
+                terminal.warning("No final investigation report produced")
+
+        if not args.execute:
+            terminal.warning("Evidence is preliminary; no experiment executed")
+
+        if not args.verbose:
+            terminal.render(
+                "\n[dim]Use --verbose for detailed investigation diagnostics.[/]"
             )
 
 

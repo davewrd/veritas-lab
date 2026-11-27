@@ -2,6 +2,7 @@ import argparse
 import getpass
 import hashlib
 import json
+import logging
 import os
 import secrets
 import subprocess
@@ -9,8 +10,15 @@ import time
 import uuid
 from dataclasses import asdict
 from pathlib import Path
+from typing import Literal
 
+from veritas.execution.progress import (
+    ExperimentEvent,
+    ProgressCallback,
+)
 from veritas.experiments import ExperimentProposal
+
+logger = logging.getLogger(__name__)
 
 COMPOSE_FILE = Path("lab/miniflux/experiments/compose.yaml")
 PRIVATE_ROOT = Path(".veritas-private")
@@ -300,8 +308,28 @@ def run_arm(
     password: str,
     *,
     treatment: bool,
+    progress: ProgressCallback | None = None,
 ) -> dict:
     arm = "treatment" if treatment else "control"
+
+    def emit(
+        status: Literal["started", "completed", "failed"],
+        message: str,
+    ) -> None:
+        if progress is None:
+            return
+
+        try:
+            progress(
+                ExperimentEvent(
+                    arm=arm,
+                    status=status,
+                    message=message,
+                )
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("Experiment progress callback failed")
+
     project = f"veritas-exp-{uuid.uuid4().hex[:12]}"
     bootstrap = secrets.token_urlsafe(32)
 
@@ -320,9 +348,11 @@ def run_arm(
     }
 
     try:
-        print(f"\n[{arm}] Restoring fresh database...", flush=True)
+        emit("started", "Restoring fresh database")
 
         container = start_database(project, env, capture)
+
+        emit("Completed", "Fresh database restored")
 
         baseline = authenticate(project, password)
         initial_users = user_count(container)
@@ -333,12 +363,18 @@ def run_arm(
         if baseline != "authentication_rejected":
             raise RuntimeError("Baseline did not reproduce credential rejection")
 
+        emit("completed", "Baseline authentication rejection reproduced")
+
         if treatment:
             require_experiment_owner(container, project)
-            print("[treatment] Reconciling credential...", flush=True)
+
+            emit("started", "Reconciling credential")
+
             reconcile(container, password)
+
+            emit("completed", "Credential reconciled")
         else:
-            print("[control] Leaving credential unchanged...", flush=True)
+            emit("completed", "Original credential preserved")
 
         result["final_auth"] = authenticate(project, password)
         result["final_users"] = user_count(container)
@@ -349,7 +385,12 @@ def run_arm(
         if result["final_users"] != initial_users:
             raise RuntimeError("User count changed during experiment")
 
-        print(f"[{arm}] Starting Miniflux recovery verification...", flush=True)
+        emit(
+            "completed",
+            f"Final authentication: {result['final_auth']}",
+        )
+
+        emit("started", "Verifying application readiness")
 
         from veritas.execution.miniflux_recovery import (
             verify_miniflux_readiness,
@@ -364,9 +405,9 @@ def run_arm(
         result["application_readiness"] = observation.status
         result["application_diagnostics"] = asdict(observation)
 
-        print(
-            f"[{arm}] Application readiness: {result['application_readiness']}",
-            flush=True,
+        emit(
+            "completed",
+            f"Application readiness: {observation.status}",
         )
 
         result["status"] = "completed"
@@ -381,13 +422,14 @@ def run_arm(
     ) as exc:
         result["status"] = "failed"
         result["error"] = type(exc).__name__
-        print(f"[{arm}] FAILED: {type(exc).__name__}", flush=True)
+        emit("failed", "Experiment arm failed")
 
     finally:
         # Only this randomly generated project's Compose resources.
         try:
             compose(project, env, "down", "-v", "--remove-orphans")
             result["cleanup"] = "completed"
+            emit("completed", "Disposable resources removed")
         except (
             RuntimeError,
             subprocess.TimeoutExpired,
@@ -396,6 +438,7 @@ def run_arm(
         ) as exc:
             result["cleanup"] = "failed"
             result["cleanup_error"] = type(exc).__name__
+            emit("failed", "Disposable resource cleanup failed")
 
     return result
 
@@ -406,6 +449,7 @@ def execute_experiment(
     capture_id: str,
     password: str,
     source_app_container_id: str,
+    progress: ProgressCallback | None = None,
 ) -> dict:
     """Execute an admitted lab experiment using trusted operations."""
 
@@ -440,8 +484,19 @@ def execute_experiment(
             indent=2,
         )
 
-    control = run_arm(capture, password, treatment=False)
-    treatment = run_arm(capture, password, treatment=True)
+    control = run_arm(
+        capture,
+        password,
+        treatment=False,
+        progress=progress,
+    )
+
+    treatment = run_arm(
+        capture,
+        password,
+        treatment=True,
+        progress=progress,
+    )
 
     passed = (
         control.get("status") == "completed"
@@ -494,8 +549,25 @@ def main() -> None:
     print("\nVERITAS — Controlled Credential Experiment", flush=True)
     print("Original environments will not be modified.", flush=True)
 
-    control = run_arm(capture, password, treatment=False)
-    treatment = run_arm(capture, password, treatment=True)
+    def report_progress(event: ExperimentEvent) -> None:
+        print(
+            f"[{event.arm}] {event.message}",
+            flush=True,
+        )
+
+    control = run_arm(
+        capture,
+        password,
+        treatment=False,
+        progress=report_progress,
+    )
+
+    treatment = run_arm(
+        capture,
+        password,
+        treatment=True,
+        progress=report_progress,
+    )
 
     passed = (
         control.get("status") == "completed"

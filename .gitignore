@@ -1,2 +1,29 @@
 # VERITAS protected local experiment artifacts
 .veritas-private/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Python virtual environments
+.venv/
+
+# Testing and linting caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# macOS
+.DS_Store
