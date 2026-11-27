@@ -1,6 +1,8 @@
 import os
+from collections.abc import Sequence
 
 from langchain.agents import create_agent
+from langchain_core.tools import BaseTool
 from langchain_ollama import ChatOllama
 from langchain_openai import ChatOpenAI
 
@@ -79,13 +81,21 @@ def build_model():
     raise ValueError(f"Unsupported model provider: {provider}")
 
 
-def build_investigator():
-    return create_agent(
-        model=build_model(),
-        tools=[
+def build_investigator(
+    *,
+    diagnostic_tools: Sequence[BaseTool] | None = None,
+):
+    if diagnostic_tools is None:
+        diagnostic_tools = [
             inspect_services,
             read_service_logs,
             check_database_authentication,
+        ]
+
+    return create_agent(
+        model=build_model(),
+        tools=[
+            *diagnostic_tools,
             propose_experiment,
         ],
         system_prompt=SYSTEM_PROMPT,
