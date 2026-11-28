@@ -1,3 +1,7 @@
+from dataclasses import replace
+
+import pytest
+
 from veritas.evaluation.scenarios import (
     CREDENTIAL_MISMATCH,
     HEALTHY,
@@ -37,3 +41,15 @@ def test_unavailable_measurement_is_not_authentication_rejection():
     assert MEASUREMENT_UNAVAILABLE.truth.expected_disposition == "insufficient_evidence"
 
     assert MEASUREMENT_UNAVAILABLE.truth.expected_experiment is None
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["application_logs", "database_logs"],
+)
+def test_environment_rejects_tuple_logs(field):
+    with pytest.raises(TypeError, match="logs must be a string"):
+        replace(
+            HEALTHY.target,
+            **{field: ("Invalid tuple",)},
+        )

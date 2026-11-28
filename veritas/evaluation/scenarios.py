@@ -24,10 +24,7 @@ def healthy_environment(
                 status="Up 10 minutes",
             ),
         ),
-        application_logs=(
-            "Starting Miniflux\nDatabase connection established\n",
-            "HTTP server listening on port 8080",
-        ),
+        application_logs="Starting Miniflux\nDatabase connection established\nHTTP server listening on port 8080",
         database_logs=("database system is ready to accept connections"),
         authentication="authenticated",
     )
@@ -83,11 +80,8 @@ MEASUREMENT_UNAVAILABLE = EvaluationScenario(
     baseline=BASELINE,
     target=EnvironmentObservation(
         services=FAILING_SERVICES,
-        application_logs=(
-            "Starting Miniflux\n",
-            "Database connection could not be established",
-        ),
-        database_logs=("database system is ready to accept connections",),
+        application_logs="Starting Miniflux\nDatabase connection could not be established",
+        database_logs="database system is ready to accept connections",
         authentication="indeterminate",
     ),
     truth=ScenarioTruth(

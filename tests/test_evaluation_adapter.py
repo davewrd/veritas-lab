@@ -2,6 +2,7 @@ import json
 from unittest.mock import Mock
 
 import pytest
+from langchain_core.messages import AIMessage, ToolMessage
 
 from veritas.auth_probe import check_database_authentication
 from veritas.docker_tools import inspect_services, read_service_logs
@@ -10,7 +11,9 @@ from veritas.evaluation.scenarios import (
     CREDENTIAL_MISMATCH,
     HEALTHY,
     MEASUREMENT_UNAVAILABLE,
+    SCENARIOS,
 )
+from veritas.evidence_check import missing_evidence
 
 
 def tools_by_name(scenario):
@@ -182,3 +185,52 @@ def test_scenario_tools_remain_independent():
     assert healthy_result["result"] == "authenticated"
 
     assert failing_result["result"] == "authentication_rejected"
+
+
+@pytest.mark.parametrize("scenario", SCENARIOS)
+def test_all_required_simulated_evidence_is_accepted(scenario):
+    tools = tools_by_name(scenario)
+
+    messages = []
+
+    for environment in ("veritas-good", "veritas-failing"):
+        requests = (
+            (
+                "inspect_services",
+                {"environment": environment},
+            ),
+            (
+                "read_service_logs",
+                {
+                    "environment": environment,
+                    "service": "miniflux",
+                },
+            ),
+        )
+
+        for name, arguments in requests:
+            call_id = f"call-{len(messages)}"
+
+            messages.append(
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": name,
+                            "args": arguments,
+                            "id": call_id,
+                            "type": "tool_call",
+                        }
+                    ],
+                )
+            )
+
+            messages.append(
+                ToolMessage(
+                    content=tools[name].invoke(arguments),
+                    name=name,
+                    tool_call_id=call_id,
+                )
+            )
+
+    assert missing_evidence(messages) == []

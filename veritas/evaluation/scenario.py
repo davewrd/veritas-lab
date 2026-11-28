@@ -28,6 +28,13 @@ class EnvironmentObservation:
     database_logs: str
     authentication: AuthenticationResult
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.application_logs, str):
+            raise TypeError("Application logs must be a string")
+
+        if not isinstance(self.database_logs, str):
+            raise TypeError("Database logs must be a string")
+
 
 @dataclass(frozen=True)
 class ScenarioTruth:
