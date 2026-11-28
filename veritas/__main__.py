@@ -5,7 +5,6 @@ from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.table import Table
 
-from veritas.application.investigate import run_investigation
 from veritas.execution.admission import (
     ExperimentAdmissionError,
     admit_experiment,
@@ -19,7 +18,8 @@ from veritas.interpretation import (
     interpret_experiment,
     load_experiment_result,
 )
-from veritas.investigator import build_investigator
+from veritas.miniflux.investigate import run_investigation
+from veritas.miniflux.investigator import build_investigator
 from veritas.presentation.agent_activity import AgentActivityHandler
 from veritas.presentation.terminal import TerminalPresenter
 from veritas.proposal_daignostics import summarize_proposal_attempts

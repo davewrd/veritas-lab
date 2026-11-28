@@ -4,8 +4,8 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from veritas import __main__ as cli
-from veritas.application.investigate import InvestigationOutcome
 from veritas.domain.interpretation import EngineeringInterpretation
+from veritas.miniflux.investigate import InvestigationOutcome
 
 
 def test_historical_replay_does_not_start_investigation(monkeypatch):

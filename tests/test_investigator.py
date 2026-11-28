@@ -1,6 +1,6 @@
 from unittest.mock import Mock
 
-from veritas import investigator
+from veritas.miniflux import investigator
 
 
 def test_default_investigator_uses_live_diagnostic_tools(

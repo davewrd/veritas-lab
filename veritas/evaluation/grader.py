@@ -3,12 +3,12 @@ from typing import Literal
 
 from langchain_core.messages import AIMessage
 
-from veritas.application.investigate import InvestigationOutcome
 from veritas.evaluation.scenario import EvaluationScenario
 from veritas.execution.admission import (
     ExperimentAdmissionError,
     admit_experiment,
 )
+from veritas.miniflux.investigate import InvestigationOutcome
 
 CheckStatus = Literal[
     "passed",

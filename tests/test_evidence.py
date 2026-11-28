@@ -2,7 +2,7 @@ import json
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from veritas.evidence_check import missing_evidence
+from veritas.miniflux.evidence_check import missing_evidence
 
 
 def observation(name, environment, service, payload, call_id):

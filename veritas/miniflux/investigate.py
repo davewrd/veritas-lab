@@ -4,7 +4,7 @@ from typing import Any
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import BaseMessage
 
-from veritas.evidence_check import (
+from veritas.miniflux.evidence_check import (
     authentication_contrast_ready,
     authentication_observations,
     has_experiment_proposal,

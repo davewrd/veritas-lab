@@ -3,7 +3,6 @@ from dataclasses import replace
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from veritas.application.investigate import InvestigationOutcome
 from veritas.evaluation.grader import (
     EvaluationCheck,
     EvaluationGrade,
@@ -18,6 +17,7 @@ from veritas.evaluation.scenarios import (
     CREDENTIAL_MISMATCH,
     HEALTHY,
 )
+from veritas.miniflux.investigate import InvestigationOutcome
 
 
 def make_trial() -> EvaluationTrial:

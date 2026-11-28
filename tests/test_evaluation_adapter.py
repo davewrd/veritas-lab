@@ -13,7 +13,7 @@ from veritas.evaluation.scenarios import (
     MEASUREMENT_UNAVAILABLE,
     SCENARIOS,
 )
-from veritas.evidence_check import missing_evidence
+from veritas.miniflux.evidence_check import missing_evidence
 
 
 def tools_by_name(scenario):

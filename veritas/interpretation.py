@@ -6,7 +6,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from veritas.domain.assessment import assess_experiment
 from veritas.domain.interpretation import EngineeringInterpretation
-from veritas.investigator import build_model
+from veritas.models import build_model
 
 PRIVATE_ROOT = Path(".veritas-private/runs")
 

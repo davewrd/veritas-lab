@@ -1,14 +1,12 @@
-import os
 from collections.abc import Sequence
 
 from langchain.agents import create_agent
 from langchain_core.tools import BaseTool
-from langchain_ollama import ChatOllama
-from langchain_openai import ChatOpenAI
 
 from veritas.auth_probe import check_database_authentication
 from veritas.docker_tools import inspect_services, read_service_logs
 from veritas.experiments import propose_experiment
+from veritas.models import build_model
 
 SYSTEM_PROMPT = """
 You are VERITAS, an autonomous application-environment investigator.
@@ -58,27 +56,6 @@ Your final report should contain:
 4. Proposed experiment
 5. Remaining uncertainty
 """
-
-
-def build_model():
-    provider = os.getenv("VERITAS_PROVIDER", "openai")
-
-    if provider == "openai":
-        return ChatOpenAI(
-            model=os.getenv("VERITAS_MODEL", "gpt-5.1"),
-            use_responses_api=True,
-            timeout=60,
-            max_retries=1,
-        )
-
-    if provider == "ollama":
-        return ChatOllama(
-            model=os.getenv("VERITAS_MODEL", "qwen3:8b"),
-            temperature=0,
-            num_ctx=8192,
-        )
-
-    raise ValueError(f"Unsupported model provider: {provider}")
 
 
 def build_investigator(

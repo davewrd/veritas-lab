@@ -2,7 +2,6 @@ import json
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from veritas.application.investigate import InvestigationOutcome
 from veritas.evaluation.grader import grade_investigation
 from veritas.evaluation.scenarios import (
     CREDENTIAL_MISMATCH,
@@ -10,6 +9,7 @@ from veritas.evaluation.scenarios import (
     MEASUREMENT_UNAVAILABLE,
 )
 from veritas.experiments import propose_experiment
+from veritas.miniflux.investigate import InvestigationOutcome
 
 
 def make_proposal_messages(

@@ -1,17 +1,17 @@
 from dataclasses import dataclass
 from time import perf_counter
 
-from veritas.application.investigate import (
-    InvestigationOutcome,
-    run_investigation,
-)
 from veritas.evaluation.adapter import build_evaluation_tools
 from veritas.evaluation.grader import (
     EvaluationGrade,
     grade_investigation,
 )
 from veritas.evaluation.scenario import EvaluationScenario
-from veritas.investigator import build_investigator
+from veritas.miniflux.investigate import (
+    InvestigationOutcome,
+    run_investigation,
+)
+from veritas.miniflux.investigator import build_investigator
 
 
 @dataclass(frozen=True)

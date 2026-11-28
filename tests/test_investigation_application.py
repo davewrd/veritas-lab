@@ -1,4 +1,4 @@
-from veritas.application import investigate
+from veritas.miniflux import investigate
 
 
 class FakeAgent:
