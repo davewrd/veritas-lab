@@ -1,4 +1,14 @@
-from typing import Annotated, Literal
+"""
+AI Engineering: Structured decision contracts.
+
+Defines the permitted actions an LLM can request during an
+investigation using Pydantic schemas and discriminated unions.
+
+Converts model-generated responses into typed action requests
+that the agent harness can independently validate and route.
+"""
+
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -11,6 +21,11 @@ class ObserveAction(BaseModel):
     target: str = Field(min_length=1)
     question_to_resolve: str = Field(min_length=1)
     evidence_refs: list[str]
+
+    # AI Engineering: Parameterised capability requests.
+    # Allows the model to supply capability-specific arguments.
+    # The trusted runtime validates these before execution.
+    parameters: dict[str, Any] = Field(default_factory=dict)
 
 
 class ConcludeAction(BaseModel):
@@ -41,8 +56,8 @@ class StopAction(BaseModel):
 
 
 # Discriminated union - useful pattern for agent decision contracts.
-# - Tells pydantic to look at the 'kind' field to determine which class
-#   should be used to validate the supplied data.
+# Tells Pydantic to look at the 'kind' field to determine which class
+# should be used to validate the supplied data.
 NextAction = Annotated[
     ObserveAction | ConcludeAction | RequestCapabilityAction | StopAction,
     Field(discriminator="kind"),

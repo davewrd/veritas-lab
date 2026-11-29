@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from veritas.domain.investigation import ObservationStatus
+
 TargetKind = Literal[
     "environment",
     "resource",
@@ -38,3 +40,16 @@ class CapabilityDescriptor:
             "target_kind": self.target_kind,
             "parameters": self.parameters.model_json_schema(),
         }
+
+
+@dataclass(frozen=True)
+class CapabilityResult:
+    status: ObservationStatus
+    content: str
+
+    def __post_init__(self) -> None:
+        if self.status not in ("observed", "unavailable", "error"):
+            raise ValueError("Invalid capability result status")
+
+        if not self.content.strip():
+            raise ValueError("Capability result content is required")

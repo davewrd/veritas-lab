@@ -1,7 +1,10 @@
 import pytest
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from veritas.domain.capability import CapabilityDescriptor
+from veritas.domain.capability import (
+    CapabilityDescriptor,
+    CapabilityResult,
+)
 
 
 class ExampleParameters(BaseModel):
@@ -90,3 +93,35 @@ def test_capability_parameters_reject_invalid_values(descriptor):
 def test_capability_parameters_reject_unexpected_fields(descriptor):
     with pytest.raises(ValidationError):
         descriptor.parameters.model_validate({"limit": 100, "command": "restart"})
+
+
+def test_capability_result_accepts_observation():
+    result = CapabilityResult(
+        status="observed",
+        content="Process stopped",
+    )
+
+    assert result.status == "observed"
+    assert result.content == "Process stopped"
+
+
+def test_capability_result_rejects_invalid_status():
+    with pytest.raises(
+        ValueError,
+        match="Invalid capability result",
+    ):
+        CapabilityResult(
+            status="unknown",
+            content="Process stopped",
+        )
+
+
+def test_capability_result_requires_content():
+    with pytest.raises(
+        ValueError,
+        match="Capability result content is required",
+    ):
+        CapabilityResult(
+            status="observed",
+            content="",
+        )

@@ -112,3 +112,26 @@ def test_unexpected_action_fields_are_rejected():
                 "max_actions": 1000,
             }
         )
+
+
+# Parameterised action contracts.
+# Ensures model-generated capability arguments are preserved
+# for independent validation by the trusted runtime.
+def test_observe_action_preserves_parameters():
+    decision = InvestigationDecision.model_validate(
+        {
+            "action": {
+                "kind": "observe",
+                "capability": "inspect_processes",
+                "target": "example-service",
+                "question_to_resolve": "Which processes are running?",
+                "evidence_refs": [],
+                "parameters": {
+                    "limit": 25,
+                },
+            }
+        }
+    )
+
+    assert isinstance(decision.action, ObserveAction)
+    assert decision.action.parameters == {"limit": 25}
