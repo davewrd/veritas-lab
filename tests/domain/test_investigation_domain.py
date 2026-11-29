@@ -336,3 +336,24 @@ def test_unauthorised_capability_is_rejected(
         match="Capability is not authorised",
     ):
         initial_state.record_evidence(evidence)
+
+
+def test_scope_denies_resources_by_default():
+    scope = InvestigationScope(
+        target="example-einvironment",
+        allowed_capabilities=("inspect_processes"),
+    )
+
+    assert not scope.permits_resource("webserver")
+
+
+def test_scope_only_permits_authorised_resources():
+    scope = InvestigationScope(
+        target="example-environment",
+        allowed_capabilities=("inspect_processes"),
+        allowed_resources=("webserver", "database"),
+    )
+
+    assert scope.permits_resource("webserver")
+    assert scope.permits_resource("database")
+    assert not scope.permits_resource("unknown-service")

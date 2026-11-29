@@ -26,6 +26,7 @@ InvestigationDisposition = Literal[
 class InvestigationScope:
     target: str
     allowed_capabilities: tuple[str, ...]
+    allowed_resources: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.target.strip():
@@ -33,6 +34,13 @@ class InvestigationScope:
 
     def permits(self, capability: str) -> bool:
         return capability in self.allowed_capabilities
+
+    # Resource-level authorisation.
+    # Independently retricts the resources an agent may inspect.
+    # Model-generated resource identifies are never sufficient
+    # to establish permission to access those resources.
+    def permits_resource(self, resource: str) -> bool:
+        return resource in self.allowed_resources
 
 
 @dataclass(frozen=True)
