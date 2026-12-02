@@ -8,6 +8,7 @@ Separates the LLM's ability to propose an action from its permission
 to execute that action. Rejected requests never reach a handler.
 """
 
+import logging
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ValidationError
@@ -18,6 +19,8 @@ from veritas.runtime.capabilities import (
     CapabilityRegistry,
     RegisteredCapability,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class AdmissionError(ValueError):
@@ -44,6 +47,8 @@ class DecisionAdmission:
         state: InvestigationState,
         action: ObserveAction,
     ) -> AdmittedObservation:
+        logger.info("Validating observation request")
+
         if state.terminal:
             raise AdmissionError("Investigation has terminated")
 
@@ -83,6 +88,11 @@ class DecisionAdmission:
             )
         except ValidationError:
             raise AdmissionError("Invalid capability parameters") from None
+
+        logger.info(
+            "Observation admitted: capability=%s",
+            capability.descriptor.name,
+        )
 
         return AdmittedObservation(
             capability=capability,

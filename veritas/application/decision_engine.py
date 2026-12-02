@@ -1,4 +1,5 @@
 import json
+import logging
 from dataclasses import asdict
 
 from langchain_core.language_models import BaseChatModel
@@ -7,6 +8,8 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from veritas.domain.decision import InvestigationDecision
 from veritas.domain.investigation import InvestigationState
 from veritas.runtime.capabilities import CapabilityRegistry
+
+logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """
 You are VERITAS, an operational engineering investigator.
@@ -107,6 +110,12 @@ class DecisionEngine:
         if state.terminal:
             raise ValueError("Investigation has terminated")
 
+        logger.info(
+            "Constructing decision context: evidence=%d remaining=%d",
+            len(state.evidence),
+            state.budget.remaining,
+        )
+
         messages = [
             SystemMessage(content=SYSTEM_PROMPT),
             HumanMessage(
@@ -117,9 +126,18 @@ class DecisionEngine:
             ),
         ]
 
+        logger.info("Requesting next investigation decision")
+
         decision = self._model.invoke(messages)
 
         if not isinstance(decision, InvestigationDecision):
+            logger.warning("Invalid structured model response")
+
             raise TypeError("Model returned an invalid investigation decision")
+
+        logger.info(
+            "Model decision received: action=%s",
+            decision.action.kind,
+        )
 
         return decision
