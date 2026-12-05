@@ -23,6 +23,7 @@ from veritas.domain.capability import (
 )
 from veritas.domain.decision import (
     ConcludeAction,
+    HypothesisProposal,
     InvestigationDecision,
     ObserveAction,
     RequestCapabilityAction,
@@ -121,7 +122,12 @@ def test_graph_propagates_evidence_between_decisions(
     observation,
     handler,
 ):
-    def decide(current_state):
+    def decide(
+        current_state,
+        *,
+        decisions_remaining=None,
+        feedback=None,
+    ):
         if not current_state.evidence:
             return observation
 
@@ -233,9 +239,13 @@ def test_graph_stops_on_admission_rejection(
     handler.assert_not_called()
 
 
-# AI Engineering: Evidence-referenced conclusions.
-# Prevents a model from concluding an investigation using
-# evidence identifiers that the runtime has not recorded.
+# AI Engineering: Bounded conclusion correction.
+#
+# Invalid evidence references must never become accepted
+# conclusions. Repeated invalid decisions exhaust the
+# correction budget without executing operational actions.
+
+
 def test_graph_rejects_unsupported_conclusion(
     graph,
     engine,
@@ -251,12 +261,25 @@ def test_graph_rejects_unsupported_conclusion(
         )
     )
 
-    result = graph.investigate(state)
+    result = graph.investigate(
+        state,
+        max_repairs=2,
+    )
 
     assert result["investigation"].disposition == "insufficient_evidence"
-    assert result["stop_reason"] == "Conclusion references invalid evidence"
+    assert result["stop_reason"] == "Correction budget exhausted"
     assert result["assessment"] is None
 
+    assert result["decisions_used"] == 3
+    assert result["repairs_used"] == 2
+
+    assert result["feedback"] is not None
+    assert result["feedback"].code == "unknown_evidence"
+    assert result["feedback"].evidence_id == "E-invented"
+
+    assert result["investigation"].budget.actions_used == 0
+
+    assert engine.decide.call_count == 3
     handler.assert_not_called()
 
 
@@ -309,6 +332,15 @@ def test_graph_does_not_grant_requested_capability(
     handler.assert_not_called()
 
 
+# AI Engineering: Measurement limitation integrity.
+#
+# Unavailable measurements may inform investigation
+# strategy but cannot support factual conclusions.
+#
+# Repeated invalid conclusions must terminate without
+# consuming additional operational observations.
+
+
 def test_graph_rejects_conclusion_using_unavailable_evidence(
     graph,
     engine,
@@ -321,7 +353,12 @@ def test_graph_rejects_conclusion_using_unavailable_evidence(
         content="Logs could not be retrieved",
     )
 
-    def decide(current_state):
+    def decide(
+        current_state,
+        *,
+        decisions_remaining=None,
+        feedback=None,
+    ):
         if not current_state.evidence:
             return observation
 
@@ -336,11 +373,27 @@ def test_graph_rejects_conclusion_using_unavailable_evidence(
 
     engine.decide.side_effect = decide
 
-    result = graph.investigate(state)
+    result = graph.investigate(
+        state,
+        max_repairs=2,
+    )
 
     assert result["investigation"].disposition == "insufficient_evidence"
+    assert result["stop_reason"] == "Correction budget exhausted"
     assert result["assessment"] is None
+
+    assert result["decisions_used"] == 4
+    assert result["repairs_used"] == 2
+
+    assert result["feedback"] is not None
+    assert result["feedback"].code == "evidence_not_observed"
+    assert result["feedback"].evidence_status == "unavailable"
+
     assert result["investigation"].budget.actions_used == 1
+    assert len(result["investigation"].evidence) == 1
+
+    assert engine.decide.call_count == 4
+    handler.assert_called_once()
 
 
 def test_graph_rejects_invalid_decision_budget(
@@ -358,3 +411,430 @@ def test_graph_rejects_invalid_decision_budget(
         )
 
     engine.decide.assert_not_called()
+
+
+# AI Engineering: Bounded decision repair.
+#
+# An invalid model-generated hypothesis must not become
+# accepted working memory. Runtime feedback allows another
+# decision without consuming an operational observation.
+
+
+def test_graph_recovers_from_invalid_hypothesis(
+    graph,
+    engine,
+    state,
+    observation,
+    handler,
+):
+    invalid = HypothesisProposal(
+        hypothesis_id="H1",
+        statement="Document consumer has stopped.",
+        status="supported",
+        supporting_evidence=["E-invented"],
+        contradicting_evidence=[],
+    )
+
+    corrected = HypothesisProposal(
+        hypothesis_id="H1",
+        statement="Document consumer has stopped.",
+        status="unverified",
+        supporting_evidence=[],
+        contradicting_evidence=[],
+    )
+
+    def decide(
+        current_state,
+        *,
+        decisions_remaining,
+        feedback,
+    ):
+        if not current_state.evidence:
+            assert current_state.hypotheses == ()
+            assert current_state.budget.actions_used == 0
+
+            if feedback is None:
+                assert decisions_remaining == 9
+
+                return InvestigationDecision(
+                    action=observation.action,
+                    hypotheses=[invalid],
+                )
+
+            assert feedback.code == "unknown_evidence"
+            assert feedback.evidence_id == "E-invented"
+            assert decisions_remaining == 8
+
+            return InvestigationDecision(
+                action=observation.action,
+                hypotheses=[corrected],
+            )
+
+        assert feedback is None
+        assert len(current_state.hypotheses) == 1
+
+        evidence = current_state.evidence[0]
+
+        supported = corrected.model_copy(
+            update={
+                "status": "supported",
+                "supporting_evidence": [evidence.evidence_id],
+            }
+        )
+
+        return InvestigationDecision(
+            hypotheses=[supported],
+            action=ConcludeAction(
+                kind="conclude",
+                assessment="Document consumer is not running",
+                evidence_refs=[evidence.evidence_id],
+                remaining_uncertainty=[],
+            ),
+        )
+
+    engine.decide.side_effect = decide
+
+    result = graph.investigate(
+        state,
+        max_decisions=10,
+        max_repairs=2,
+    )
+
+    assert result["investigation"].disposition == "concluded"
+    assert result["decisions_used"] == 3
+    assert result["investigation"].budget.actions_used == 1
+
+    assert result["feedback"] is None
+    assert result["repairs_used"] == 0
+
+    assert result["investigation"].hypotheses[0].status == "supported"
+
+    assert engine.decide.call_count == 3
+    handler.assert_called_once()
+
+    assert state.hypotheses == ()
+    assert state.evidence == ()
+
+
+# AI Engineering: Conclusion repair.
+#
+# A rejected assessment may be corrected using accepted
+# evidence without repeating operational measurements.
+
+
+def test_graph_recovers_from_invalid_conclusion(
+    graph,
+    engine,
+    state,
+    observation,
+    handler,
+):
+    def decide(
+        current_state,
+        *,
+        decisions_remaining,
+        feedback,
+    ):
+        if not current_state.evidence:
+            return observation
+
+        evidence = current_state.evidence[0]
+
+        if feedback is None:
+            references = ["E-invented"]
+        else:
+            assert feedback.code == "unknown_evidence"
+            references = [evidence.evidence_id]
+
+        return InvestigationDecision(
+            action=ConcludeAction(
+                kind="conclude",
+                assessment="Document consumer is not running",
+                evidence_refs=references,
+                remaining_uncertainty=[],
+            )
+        )
+
+    engine.decide.side_effect = decide
+
+    result = graph.investigate(state)
+
+    assert result["investigation"].disposition == "concluded"
+    assert result["decisions_used"] == 3
+    assert result["investigation"].budget.actions_used == 1
+
+    assert result["feedback"] is None
+    assert result["repairs_used"] == 0
+
+    handler.assert_called_once()
+
+
+# AI Engineering: Atomic candidate rejection.
+#
+# A valid hypothesis revision must not become accepted
+# state when its accompanying conclusion is invalid.
+
+
+def test_graph_preserves_state_on_candidate_rejection(
+    graph,
+    engine,
+    state,
+    handler,
+):
+    proposal = HypothesisProposal(
+        hypothesis_id="H1",
+        statement="Document consumer has stopped.",
+        status="unverified",
+        supporting_evidence=[],
+        contradicting_evidence=[],
+    )
+
+    def decide(
+        current_state,
+        *,
+        decisions_remaining,
+        feedback,
+    ):
+        assert current_state.hypotheses == ()
+
+        if feedback is None:
+            return InvestigationDecision(
+                hypotheses=[proposal],
+                action=ConcludeAction(
+                    kind="conclude",
+                    assessment="Consumer failure",
+                    evidence_refs=["E-invented"],
+                    remaining_uncertainty=[],
+                ),
+            )
+
+        assert feedback.code == "unknown_evidence"
+
+        return InvestigationDecision(
+            action=StopAction(
+                kind="stop",
+                reason="Insufficient evidence",
+                unresolved_questions=["Is the consumer running?"],
+                evidence_refs=[],
+            )
+        )
+
+    engine.decide.side_effect = decide
+
+    result = graph.investigate(state)
+
+    assert result["investigation"].hypotheses == ()
+    assert result["investigation"].evidence == ()
+    assert result["investigation"].budget.actions_used == 0
+    assert result["decisions_used"] == 2
+    assert result["assessment"] is None
+    assert result["stop_reason"] == "Insufficient evidence"
+
+    handler.assert_not_called()
+
+
+# AI Engineering: Global autonomy boundary.
+#
+# Corrective decisions cannot bypass the investigation's
+# overall model decision budget.
+
+
+def test_graph_correction_respects_decision_budget(
+    graph,
+    engine,
+    state,
+    handler,
+):
+    engine.decide.return_value = InvestigationDecision(
+        action=ConcludeAction(
+            kind="conclude",
+            assessment="Database failure",
+            evidence_refs=["E-invented"],
+            remaining_uncertainty=[],
+        )
+    )
+
+    result = graph.investigate(
+        state,
+        max_decisions=1,
+        max_repairs=2,
+    )
+
+    assert result["investigation"].disposition == "budget_exhausted"
+    assert result["stop_reason"] == "Decision budget exhausted"
+    assert result["decisions_used"] == 1
+    assert result["repairs_used"] == 0
+
+    assert result["assessment"] is None
+
+    assert engine.decide.call_count == 1
+    handler.assert_not_called()
+
+
+def test_graph_supports_disabled_correction(
+    graph,
+    engine,
+    state,
+    handler,
+):
+    engine.decide.return_value = InvestigationDecision(
+        action=ConcludeAction(
+            kind="conclude",
+            assessment="Database failure",
+            evidence_refs=["E-invented"],
+            remaining_uncertainty=[],
+        )
+    )
+
+    result = graph.investigate(
+        state,
+        max_repairs=0,
+    )
+
+    assert result["stop_reason"] == "Correction budget exhausted"
+    assert result["decisions_used"] == 1
+    assert result["repairs_used"] == 0
+
+    assert result["assessment"] is None
+
+    assert engine.decide.call_count == 1
+    handler.assert_not_called()
+
+
+# AI Engineering: Non-recoverable authorisation failures.
+#
+# Invalid hypotheses must not cause an unauthorised action
+# to enter the recoverable decision correction path.
+
+
+def test_graph_prioritises_authorisation_over_repair(
+    graph,
+    engine,
+    state,
+    observation,
+    handler,
+):
+    invalid_action = observation.action.model_copy(
+        update={"target": "unauthorised-service"}
+    )
+
+    invalid_hypothesis = HypothesisProposal(
+        hypothesis_id="H1",
+        statement="Consumer failure",
+        status="supported",
+        supporting_evidence=["E-invented"],
+        contradicting_evidence=[],
+    )
+
+    engine.decide.return_value = InvestigationDecision(
+        action=invalid_action,
+        hypotheses=[invalid_hypothesis],
+    )
+
+    result = graph.investigate(state)
+
+    assert result["stop_reason"] == "Observation rejected by admission"
+    assert result["decisions_used"] == 1
+    assert result["repairs_used"] == 0
+
+    assert result["feedback"] is None
+    assert result["investigation"].hypotheses == ()
+    assert result["investigation"].budget.actions_used == 0
+
+    assert engine.decide.call_count == 1
+    handler.assert_not_called()
+
+
+# AI Engineering: Provider failure containment.
+#
+# Model invocation failures must produce controlled
+# investigation outcomes rather than escaping the graph.
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        TimeoutError("Simulated provider timeout"),
+        TypeError("Simulated invalid model response"),
+    ],
+)
+def test_graph_contains_model_failure(
+    graph,
+    engine,
+    state,
+    handler,
+    failure,
+):
+    engine.decide.side_effect = failure
+
+    result = graph.investigate(state)
+
+    assert result["investigation"].disposition == "model_failure"
+
+    assert result["stop_reason"] == ("Model decision could not be obtained")
+
+    assert result["decisions_used"] == 1
+    assert result["assessment"] is None
+    assert result["decision"] is None
+
+    assert result["investigation"].evidence == ()
+    assert result["investigation"].budget.actions_used == 0
+
+    engine.decide.assert_called_once()
+    handler.assert_not_called()
+
+
+# AI Engineering: Accepted state preservation.
+#
+# A model failure occurring after a successful observation
+# must preserve the evidence and hypotheses already
+# accepted by the trusted runtime.
+
+
+def test_graph_preserves_state_after_model_failure(
+    graph,
+    engine,
+    state,
+    observation,
+    handler,
+):
+    proposal = HypothesisProposal(
+        hypothesis_id="H1",
+        statement="Document consumer has stopped.",
+        status="unverified",
+        supporting_evidence=[],
+        contradicting_evidence=[],
+    )
+
+    initial_decision = InvestigationDecision(
+        action=observation.action,
+        hypotheses=[proposal],
+    )
+
+    engine.decide.side_effect = [
+        initial_decision,
+        TimeoutError("Simulated provider timeout"),
+    ]
+
+    result = graph.investigate(state)
+
+    final_state = result["investigation"]
+
+    assert final_state.disposition == "model_failure"
+    assert result["decisions_used"] == 2
+    assert final_state.budget.actions_used == 1
+
+    assert len(final_state.evidence) == 1
+    assert final_state.evidence[0].status == "observed"
+
+    assert len(final_state.hypotheses) == 1
+    assert final_state.hypotheses[0].hypothesis_id == "H1"
+
+    assert result["assessment"] is None
+    assert result["decision"] is None
+
+    assert engine.decide.call_count == 2
+    handler.assert_called_once()
+
+    assert state.evidence == ()
+    assert state.hypotheses == ()

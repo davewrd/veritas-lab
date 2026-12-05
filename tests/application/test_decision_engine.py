@@ -25,6 +25,7 @@ from veritas.domain.capability import (
     CapabilityResult,
 )
 from veritas.domain.decision import InvestigationDecision
+from veritas.domain.feedback import ValidationFeedback
 from veritas.domain.investigation import (
     EvidenceRecord,
     InvestigationBudget,
@@ -235,3 +236,65 @@ def test_context_excludes_unregistered_capabilities(state):
     context = json.loads(build_decision_context(state, empty_registry))
 
     assert context["available_capabilities"] == []
+
+
+# AI Engineering: Corrective context construction.
+#
+# Runtime-generated validation feedback is supplied alongside
+# accepted investigation state, allowing the model to correct
+# rejected decisions without expanding operational permissions.
+
+
+def test_context_includes_validation_feedback(state, registry):
+    feedback = ValidationFeedback(
+        code="evidence_not_observed",
+        location="hypotheses[H2].supporting_evidence",
+        message="Only successful observations may support hypotheses.",
+        evidence_id="E-002",
+        evidence_status="unavailable",
+    )
+
+    context = json.loads(
+        build_decision_context(
+            state,
+            registry,
+            decisions_remaining=7,
+            feedback=feedback,
+        )
+    )
+
+    assert context["validation_feedback"] == {
+        "code": "evidence_not_observed",
+        "location": "hypotheses[H2].supporting_evidence",
+        "message": "Only successful observations may support hypotheses.",
+        "evidence_id": "E-002",
+        "evidence_status": "unavailable",
+    }
+
+    assert context["decision_budget"]["remaining"] == 7
+    assert context["budget"]["remaining"] == state.budget.remaining
+
+
+def test_context_without_validation_feedback(state, registry):
+    context = json.loads(
+        build_decision_context(
+            state,
+            registry,
+            decisions_remaining=10,
+        )
+    )
+
+    assert context["validation_feedback"] is None
+    assert context["decision_budget"]["remaining"] == 10
+
+
+def test_context_supports_optional_decision_budget(state, registry):
+    context = json.loads(
+        build_decision_context(
+            state,
+            registry,
+        )
+    )
+
+    assert context["decision_budget"]["remaining"] is None
+    assert context["validation_feedback"] is None

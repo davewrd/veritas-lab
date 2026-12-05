@@ -246,3 +246,66 @@ def test_empty_revision_preserves_existing_state(revision, state, proposal):
     updated = revision.apply(initial, [])
 
     assert updated is initial
+
+
+# AI Engineering: Actionable validation feedback.
+#
+# A rejected model proposal should produce precise
+# runtime-generated feedback without accepting the
+# invalid revision or consuming an observation action.
+
+
+def test_revision_provides_structured_evidence_feedback(revision, state, proposal):
+    measured = state.record_evidence(
+        EvidenceRecord(
+            evidence_id="E-002",
+            capability="inspect_processes",
+            target="webserver",
+            status="unavailable",
+            content="Process inspection unavailable.",
+            observed_at="2026-12-05T12:00:00Z",
+        )
+    )
+
+    initial = revision.apply(measured, [proposal])
+
+    invalid = proposal.model_copy(
+        update={
+            "supporting_evidence": ["E-002"],
+        }
+    )
+
+    with pytest.raises(HypothesisRevisionError) as exc:
+        revision.apply(initial, [invalid])
+
+    feedback = exc.value.feedback
+
+    assert feedback is not None
+    assert feedback.code == "evidence_not_observed"
+    assert feedback.location == ("hypotheses[H1].supporting_evidence")
+    assert feedback.evidence_id == "E-002"
+    assert feedback.evidence_status == "unavailable"
+
+    assert initial.hypotheses[0].supporting_evidence == ()
+    assert initial.budget == measured.budget
+    assert initial.evidence == measured.evidence
+
+
+def test_revision_provides_unknown_evidence_feedback(revision, state, proposal):
+    invalid = proposal.model_copy(
+        update={
+            "supporting_evidence": ["E-UNKNOWN"],
+        }
+    )
+
+    with pytest.raises(HypothesisRevisionError) as exc:
+        revision.apply(state, [invalid])
+
+    feedback = exc.value.feedback
+
+    assert feedback is not None
+    assert feedback.code == "unknown_evidence"
+    assert feedback.evidence_id == "E-UNKNOWN"
+    assert feedback.evidence_status is None
+
+    assert state.hypotheses == ()

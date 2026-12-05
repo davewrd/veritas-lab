@@ -6,6 +6,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from veritas.domain.decision import InvestigationDecision
+from veritas.domain.feedback import ValidationFeedback
 from veritas.domain.investigation import InvestigationState
 from veritas.runtime.capabilities import CapabilityRegistry
 
@@ -72,15 +73,25 @@ SECURITY
 """
 
 
+# Dynamic investigation context
+#
+# Constructs the models working context from accepted
+# investigation state and authorised capability contracts.
+#
+# Runtime-generated validation feedback enables the model
+# to repair rejected decisions without modifying trusted
+# state or expanding operational permissions.
+#
+# Both budgets are supplied to support bounded autonomy.
+
+
 def build_decision_context(
     state: InvestigationState,
     registry: CapabilityRegistry,
+    *,
+    decisions_remaining: int | None = None,
+    feedback: ValidationFeedback | None = None,
 ) -> str:
-    # Dynamic context engineering.
-    # Combines investigation state with authorised capability contracts
-    # so the LLM can select evidence-driven, parameterised actions.
-    # Context is reconstructed on every investigation iteration.
-
     context = {
         "question": state.request.question,
         "scope": {
@@ -92,12 +103,14 @@ def build_decision_context(
             "actions_used": state.budget.actions_used,
             "remaining": state.budget.remaining,
         },
-        "available_capabilities": registry.describe_authorised(
-            state.request.scope,
-        ),
+        "available_capabilities": (registry.describe_authorised(state.request.scope)),
         "evidence": [asdict(record) for record in state.evidence],
         "hypotheses": [asdict(hypothesis) for hypothesis in state.hypotheses],
         "disposition": state.disposition,
+        "decision_budget": {
+            "remaining": decisions_remaining,
+        },
+        "validation_feedback": (asdict(feedback) if feedback is not None else None),
     }
 
     return json.dumps(context, indent=2)
@@ -119,9 +132,21 @@ class DecisionEngine:
             method="function_calling",
         )
 
+    # Feedback-aware model invocation.
+    #
+    # Requests a structured investigative decision using
+    # accepted state, operational capabilities and any
+    # previous validation rejection.
+    #
+    # The model proposes a correction; the trusted runtime
+    # independently determines whether it is acceptable.
+
     def decide(
         self,
         state: InvestigationState,
+        *,
+        decisions_remaining: int | None = None,
+        feedback: ValidationFeedback | None = None,
     ) -> InvestigationDecision:
         if state.terminal:
             raise ValueError("Investigation has terminated")
@@ -132,13 +157,23 @@ class DecisionEngine:
             state.budget.remaining,
         )
 
+        if feedback is not None:
+            logger.info(
+                "Including validation feedback: code=%s",
+                feedback.code,
+            )
+
         messages = [
-            SystemMessage(content=SYSTEM_PROMPT),
+            SystemMessage(
+                content=SYSTEM_PROMPT,
+            ),
             HumanMessage(
                 content=build_decision_context(
                     state,
                     self._registry,
-                )
+                    decisions_remaining=decisions_remaining,
+                    feedback=feedback,
+                ),
             ),
         ]
 
@@ -147,8 +182,6 @@ class DecisionEngine:
         decision = self._model.invoke(messages)
 
         if not isinstance(decision, InvestigationDecision):
-            logger.warning("Invalid structured model response")
-
             raise TypeError("Model returned an invalid investigation decision")
 
         logger.info(

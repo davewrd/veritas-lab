@@ -21,6 +21,7 @@ from veritas.domain.investigation import (
 )
 from veritas.runtime.admission import (
     AdmissionError,
+    AdmittedObservation,
     DecisionAdmission,
 )
 
@@ -33,6 +34,22 @@ class CapabilityExecutor:
         admission: DecisionAdmission,
     ) -> None:
         self._admission = admission
+
+    # Side-effect-free operational admission.
+    #
+    # Allows the orchestration layer to validate a candidate
+    # observation before accepting its associated hypothesis.
+    #
+    # Execution still independently enfores admission.
+    def admit_observation(
+        self,
+        state: InvestigationState,
+        action: ObserveAction,
+    ) -> AdmittedObservation:
+        return self._admission.admit_observation(
+            state,
+            action,
+        )
 
     def execute_observation(
         self,

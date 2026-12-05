@@ -19,6 +19,7 @@ InvestigationDisposition = Literal[
     "concluded",
     "insufficient_evidence",
     "budget_exhausted",
+    "model_failure",
 ]
 
 
@@ -188,6 +189,7 @@ class InvestigationState:
             "concluded",
             "insufficient_evidence",
             "budget_exhausted",
+            "model_failure",
         ):
             raise ValueError("Invalid investigation disposition")
 
