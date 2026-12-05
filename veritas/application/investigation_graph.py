@@ -25,6 +25,10 @@ from veritas.domain.decision import (
 from veritas.domain.investigation import InvestigationState
 from veritas.runtime.admission import AdmissionError
 from veritas.runtime.executor import CapabilityExecutor
+from veritas.runtime.hypotheses import (
+    HypothesisRevision,
+    HypothesisRevisionError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +50,7 @@ class InvestigationGraph:
     ) -> None:
         self._engine = engine
         self._executor = executor
+        self._hypothesis_revision = HypothesisRevision()
 
         builder = StateGraph(GraphState)
 
@@ -78,10 +83,10 @@ class InvestigationGraph:
 
         self._graph = builder.compile()
 
-    # AI engineering: Bounded model invocation.
-    # Reconstructs the decision context from current evidence.
-    # Independently limits model calls, including decisions
-    # that never result in an operational observation.
+    # AI engineering: Hypothesis-aware model invocation.
+    # Obtains proposed hypotheses and an investigative action
+    # in one model call. Hypotheses must be independently
+    # validated before becoming authoritative working state.
     def _decide(self, state: GraphState) -> dict:
         investigation = state["investigation"]
 
@@ -110,7 +115,26 @@ class InvestigationGraph:
 
         decision = self._engine.decide(investigation)
 
+        try:
+            updated = self._hypothesis_revision.apply(
+                investigation,
+                decision.hypotheses,
+            )
+        except HypothesisRevisionError:
+            logger.warning("Investigation stopped: invalid hypothesis revision")
+
+            return {
+                "investigation": replace(
+                    investigation,
+                    disposition="insufficient_evidence",
+                ),
+                "decision": decision,
+                "decisions_used": decisions_used,
+                "stop_reason": "Invalid hypothesis revision",
+            }
+
         return {
+            "investigation": updated,
             "decision": decision,
             "decisions_used": decisions_used,
         }

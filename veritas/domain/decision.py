@@ -64,7 +64,33 @@ NextAction = Annotated[
 ]
 
 
+# Explicit hypotheses tracking. Allows the model to maintain competing
+# explanations across investigation iterations rather than reconstructing
+# its investigative strategy from evidence alone.
+#
+# These are model-proposed hypotheses, not authoritative facts. The trusted
+# runtime must validae their evidence references before incorporating them
+# into investigation state.
+class HypothesisProposal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    hypothesis_id: str = Field(min_length=1)
+    statement: str = Field(min_length=1)
+
+    status: Literal[
+        "unverified",
+        "supported",
+        "weakened",
+        "rejected",
+    ]
+
+    supporting_evidence: list[str]
+    contradicting_evidence: list[str]
+
+
 class InvestigationDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    hypotheses: list[HypothesisProposal] = Field(default_factory=list)
 
     action: NextAction
