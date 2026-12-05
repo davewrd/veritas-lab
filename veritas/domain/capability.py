@@ -33,6 +33,14 @@ class CapabilityDescriptor:
         ):
             raise TypeError("Parameters must be a Pydantic model class")
 
+        # Strict operational parameter contract.
+        #
+        # Model-generated parameters must explicitly support
+        # the capability schema. Reject schemas that silently
+        # accept or discard unexpected parameters.
+        if self.parameters.model_config.get("extra") != "forbid":
+            raise ValueError("Capability parameter schema must forbid extra fields")
+
     def describe(self) -> dict:
         return {
             "name": self.name,

@@ -125,3 +125,41 @@ def test_capability_result_requires_content():
             status="observed",
             content="",
         )
+
+
+# Strict capability contracts.
+#
+# Prevents the registration of operational capabilities
+# whose parameter schemas silently accept or discard
+# unexpected model-generated arguments.
+
+
+@pytest.mark.parametrize("extra_policy", [None, "ignore", "allow"])
+def test_descriptor_rejects_permissive_parameter_schema(extra_policy):
+    class Parameters(BaseModel):
+        model_config = ConfigDict(extra=extra_policy)
+
+        limit: int
+
+    with pytest.raises(
+        ValueError,
+        match="Capability parameter schema must forbid extra fields",
+    ):
+        CapabilityDescriptor(
+            name="example_capability",
+            description="Collect an observation.",
+            target_kind="resource",
+            parameters=Parameters,
+        )
+
+
+def test_descriptor_accepts_strict_parameter_schema(descriptor):
+    assert descriptor.parameters is ExampleParameters
+
+
+def test_capability_parameters_reject_type_coercion(descriptor):
+    with pytest.raises(ValidationError):
+        descriptor.parameters.model_validate(
+            {"limit": "100"},
+            strict=True,
+        )

@@ -17,7 +17,7 @@ def initial_state():
             question="Why is the application unavailable?",
             scope=InvestigationScope(
                 target="example-environment",
-                allowed_capabilities=("inspect_processes"),
+                allowed_capabilities=("inspect_processes",),
             ),
         ),
         budget=InvestigationBudget(max_actions=3),
@@ -341,7 +341,7 @@ def test_unauthorised_capability_is_rejected(
 def test_scope_denies_resources_by_default():
     scope = InvestigationScope(
         target="example-einvironment",
-        allowed_capabilities=("inspect_processes"),
+        allowed_capabilities=("inspect_processes",),
     )
 
     assert not scope.permits_resource("webserver")
@@ -350,10 +350,136 @@ def test_scope_denies_resources_by_default():
 def test_scope_only_permits_authorised_resources():
     scope = InvestigationScope(
         target="example-environment",
-        allowed_capabilities=("inspect_processes"),
+        allowed_capabilities=("inspect_processes",),
         allowed_resources=("webserver", "database"),
     )
 
     assert scope.permits_resource("webserver")
     assert scope.permits_resource("database")
     assert not scope.permits_resource("unknown-service")
+
+
+# AI Engineering: Exact operational authorisation.
+# Prevents partial identifiers from granting unintended
+# access to capabilities or operational resources.
+
+
+def test_scope_requires_exact_capability_identifier():
+    scope = InvestigationScope(
+        target="example-environment",
+        allowed_capabilities=("read_service_logs",),
+    )
+
+    assert scope.permits("read_service_logs")
+    assert not scope.permits("logs")
+    assert not scope.permits("read_service")
+
+
+def test_scope_requires_exact_resource_identifier():
+    scope = InvestigationScope(
+        target="example-environment",
+        allowed_capabilities=(),
+        allowed_resources=("webserver",),
+    )
+
+    assert scope.permits_resource("webserver")
+    assert not scope.permits_resource("web")
+    assert not scope.permits_resource("server")
+
+
+# AI Engineering: Fail-closed scope construction.
+# Rejects malformed or mutable permission collections
+# before they reach the operational admission boundary.
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "read_service_logs",
+        ["read_service_logs"],
+        {"read_service_logs"},
+        None,
+    ],
+)
+def test_scope_rejects_invalid_capability_collection(invalid):
+    with pytest.raises(
+        TypeError,
+        match="Allowed capabilities must be a tuple",
+    ):
+        InvestigationScope(
+            target="example-environment",
+            allowed_capabilities=invalid,
+        )
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "webserver",
+        ["webserver"],
+        {"webserver"},
+        None,
+    ],
+)
+def test_scope_rejects_invalid_resource_collection(invalid):
+    with pytest.raises(
+        TypeError,
+        match="Allowed resources must be a tuple",
+    ):
+        InvestigationScope(
+            target="example-environment",
+            allowed_capabilities=(),
+            allowed_resources=invalid,
+        )
+
+
+@pytest.mark.parametrize("invalid", ["", " ", "\t"])
+def test_scope_rejects_empty_capability_identifier(invalid):
+    with pytest.raises(ValueError):
+        InvestigationScope(
+            target="example-environment",
+            allowed_capabilities=(invalid,),
+        )
+
+
+@pytest.mark.parametrize("invalid", ["", " ", "\t"])
+def test_scope_rejects_empty_resource_identifier(invalid):
+    with pytest.raises(ValueError):
+        InvestigationScope(
+            target="example-environment",
+            allowed_capabilities=(),
+            allowed_resources=(invalid,),
+        )
+
+
+def test_scope_rejects_non_string_capability_identifier():
+    with pytest.raises(TypeError):
+        InvestigationScope(
+            target="example-environment",
+            allowed_capabilities=(123,),
+        )
+
+
+def test_scope_rejects_non_string_resource_identifier():
+    with pytest.raises(TypeError):
+        InvestigationScope(
+            target="example-environment",
+            allowed_capabilities=(),
+            allowed_resources=(123,),
+        )
+
+
+# AI Engineering: Default-deny authorisation.
+# An empty permission set must never imply unrestricted
+# operational access.
+
+
+def test_empty_scope_permissions_deny_access():
+    scope = InvestigationScope(
+        target="example-environment",
+        allowed_capabilities=(),
+        allowed_resources=(),
+    )
+
+    assert not scope.permits("read_service_logs")
+    assert not scope.permits_resource("webserver")

@@ -22,6 +22,14 @@ InvestigationDisposition = Literal[
 ]
 
 
+# Immutable operational authorisation.
+#
+# Investigation scope is a trusted runtime boundary rather
+# than a model-generated instruction.
+#
+# Enforces immutable collections and exact identifier
+# membership so malformed configuration cannot silently
+# broaden the agents operational permissions.
 @dataclass(frozen=True)
 class InvestigationScope:
     target: str
@@ -29,16 +37,40 @@ class InvestigationScope:
     allowed_resources: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        if not isinstance(self.target, str):
+            raise TypeError("Investigation target must be a string")
+
         if not self.target.strip():
             raise ValueError("Investigation target is required")
+
+        self._validate_identifiers(
+            self.allowed_capabilities,
+            "Allowed capabilities",
+        )
+
+        self._validate_identifiers(
+            self.allowed_resources,
+            "Allowed resources",
+        )
+
+    @staticmethod
+    def _validate_identifiers(
+        identifiers: tuple[str, ...],
+        name: str,
+    ) -> None:
+        if not isinstance(identifiers, tuple):
+            raise TypeError(f"{name} must be a tuple")
+
+        for identifier in identifiers:
+            if not isinstance(identifier, str):
+                raise TypeError(f"{name} must contain strings")
+
+            if not identifier.strip():
+                raise ValueError(f"{name} must not contain empty identifiers")
 
     def permits(self, capability: str) -> bool:
         return capability in self.allowed_capabilities
 
-    # Resource-level authorisation.
-    # Independently retricts the resources an agent may inspect.
-    # Model-generated resource identifies are never sufficient
-    # to establish permission to access those resources.
     def permits_resource(self, resource: str) -> bool:
         return resource in self.allowed_resources
 
@@ -209,6 +241,13 @@ class InvestigationState:
     ) -> "InvestigationState":
         if self.terminal:
             raise ValueError("Investigation has terminated")
+
+        existing_ids = {hypothesis.hypothesis_id for hypothesis in self.hypotheses}
+
+        proposed_ids = {hypothesis.hypothesis_id for hypothesis in hypotheses}
+
+        if not existing_ids.issubset(proposed_ids):
+            raise ValueError("Existing hypotheses must not be removed")
 
         return replace(
             self,

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel
 
 from veritas.domain.capability import (
+    CapabilityDescriptor,
     CapabilityResult,
 )
 from veritas.domain.investigation import InvestigationScope
@@ -27,7 +28,7 @@ CapabilityHandler = Callable[
 
 @dataclass(frozen=True)
 class RegisteredCapability:
-    descriptor: CapabilityResult
+    descriptor: CapabilityDescriptor
     handler: CapabilityHandler
 
     def __post_init__(self) -> None:
