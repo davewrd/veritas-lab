@@ -26,7 +26,11 @@ from veritas.domain.investigation import (
     InvestigationScope,
     InvestigationState,
 )
-from veritas.runtime.admission import AdmissionError, DecisionAdmission
+from veritas.runtime.admission import (
+    AdmissionError,
+    AdmittedObservation,
+    DecisionAdmission,
+)
 from veritas.runtime.capabilities import (
     CapabilityRegistry,
     RegisteredCapability,
@@ -317,26 +321,32 @@ def test_admission_accepts_observed_evidence_reference(
     assert result.target == "webserver"
 
 
-def test_admission_rejects_unavailable_evidence_reference(
+# AI Engineering: Adaptive evidence references.
+# Unsuccessful measurements may inform subsequent investigative
+# actions without being treated as proof of application failure.
+@pytest.mark.parametrize("status", ["unavailable", "error"])
+def test_admission_accepts_unsuccessful_evidence_reference(
     admission,
     state,
     action,
+    status,
 ):
-    observation = EvidenceRecord(
+    evidence = EvidenceRecord(
         evidence_id="E-001",
         capability="read_service_logs",
         target="webserver",
-        status="unavailable",
-        content="Logs could not be retrieved",
-        observed_at="2026-11-29T07:30:00Z",
+        status=status,
+        content="Measurement could not be completed",
+        observed_at="2026-12-05T14:00:00+00:00",
     )
 
-    updated = state.record_evidence(observation)
+    updated = state.record_evidence(evidence)
 
-    invalid = action.model_copy(update={"evidence_refs": ["E-001"]})
+    grounded = action.model_copy(update={"evidence_refs": ["E-001"]})
 
-    with pytest.raises(
-        AdmissionError,
-        match="Invalid evidence reference",
-    ):
-        admission.admit_observation(updated, invalid)
+    admitted = admission.admit_observation(
+        updated,
+        grounded,
+    )
+
+    assert isinstance(admitted, AdmittedObservation)

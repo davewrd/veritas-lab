@@ -53,6 +53,24 @@ Decision principles:
 - Stop when a defensible conclusion cannot be reached.
 - Respect the remaining investigation budget.
 
+Use successful, unavailable and failed observation records
+to inform your investigative strategy.
+
+Unavailable or failed observations describe measurement
+limitations. They do not establish application failure.
+
+Avoid repeating an observation against the same capability
+and target unless there is a specific reason to expect a
+different result.
+
+When an observation is unavailable, consider alternative
+authorised capabilities or targets that could resolve the
+investigative question.
+
+Only cite successful observations when supporting factual
+conclusions. Express uncertainty when the evidence is
+insufficient.
+
 Return one structured investigation decision.
 """
 
@@ -70,6 +88,7 @@ def build_decision_context(
         "question": state.request.question,
         "scope": {
             "target": state.request.scope.target,
+            "allowed_resources": list(state.request.scope.allowed_resources),
         },
         "budget": {
             "max_actions": state.budget.max_actions,

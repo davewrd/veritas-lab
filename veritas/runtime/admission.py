@@ -71,15 +71,17 @@ class DecisionAdmission:
         elif not scope.permits_resource(action.target):
             raise AdmissionError("Resource is not authorised")
 
-        observed_evidence = {
-            record.evidence_id
-            for record in state.evidence
-            if record.status == "observed"
-        }
+        # AI Engineering: Investigation evidence references.
+
+        # Allows the agent to adapt its investigative strategy using
+        # successful, unavailable and failed measurements.
+        # Reference integrity is enforced independently of whether
+        # the measurement supports a factual conclusion.
+        known_evidence = {record.evidence_id for record in state.evidence}
 
         for evidence_ref in action.evidence_refs:
-            if evidence_ref not in observed_evidence:
-                raise AdmissionError(f"Invalid evidence reference: {evidence_ref}")
+            if evidence_ref not in known_evidence:
+                raise AdmissionError("Invalid evidence reference")
 
         try:
             parameters = capability.descriptor.parameters.model_validate(
