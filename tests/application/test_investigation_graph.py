@@ -838,3 +838,86 @@ def test_graph_preserves_state_after_model_failure(
 
     assert state.evidence == ()
     assert state.hypotheses == ()
+
+
+# AI Engineering: Observable autonomous execution.
+#
+# Lifecycle events must reflect genuine execution order
+# and accepted operational evidence.
+
+
+def test_graph_publishes_investigation_events(
+    graph,
+    engine,
+    state,
+    observation,
+):
+    events = []
+
+    engine.decide.side_effect = [
+        observation,
+        InvestigationDecision(
+            action=StopAction(
+                kind="stop",
+                reason="Further evidence required",
+                unresolved_questions=["Why did ingestion stop?"],
+                evidence_refs=[],
+            )
+        ),
+    ]
+
+    result = graph.investigate(
+        state,
+        observer=events.append,
+    )
+
+    assert [event.kind for event in events] == [
+        "investigation_started",
+        "decision_requested",
+        "decision_accepted",
+        "observation_started",
+        "observation_completed",
+        "decision_requested",
+        "decision_accepted",
+        "investigation_finished",
+    ]
+
+    assert [event.sequence for event in events] == list(range(1, 9))
+
+    assert len({event.run_id for event in events}) == 1
+
+    assert events[3].investigation.evidence == ()
+    assert len(events[4].investigation.evidence) == 1
+
+    assert events[-1].investigation == result["investigation"]
+
+
+# AI Engineering: Non-authoritative presentation.
+#
+# A failing observer must not interrupt the investigation
+# or alter operational execution.
+
+
+def test_graph_isolates_observer_failure(
+    graph,
+    engine,
+    state,
+    observation,
+    handler,
+):
+    observer = Mock(side_effect=RuntimeError("Presenter failed"))
+
+    engine.decide.return_value = observation
+
+    result = graph.investigate(
+        state,
+        max_decisions=1,
+        observer=observer,
+    )
+
+    assert result["investigation"].disposition == "budget_exhausted"
+    assert result["decisions_used"] == 1
+    assert result["investigation"].budget.actions_used == 1
+
+    handler.assert_called_once()
+    assert observer.call_count > 0

@@ -24,6 +24,11 @@ from veritas.application.decision_validation import (
     DecisionValidationError,
     DecisionValidator,
 )
+from veritas.application.events import (
+    InvestigationEventKind,
+    InvestigationEventStream,
+    InvestigationObserver,
+)
 from veritas.domain.decision import (
     ConcludeAction,
     InvestigationDecision,
@@ -56,6 +61,7 @@ class GraphState(TypedDict):
     feedback: ValidationFeedback | None
     assessment: str | None
     stop_reason: str | None
+    events: InvestigationEventStream
 
 
 class InvestigationGraph:
@@ -110,6 +116,24 @@ class InvestigationGraph:
 
         self._graph = builder.compile()
 
+    # Presentation-independent lifecycle events.
+    #
+    # Publishes accepted investigation state without allowing
+    # observers to influence orchestration or admission.
+    @staticmethod
+    def _emit(
+        state: GraphState,
+        kind: InvestigationEventKind,
+        **details,
+    ) -> None:
+        state["events"].emit(
+            kind=kind,
+            investigation=state["investigation"],
+            decisions_used=state["decisions_used"],
+            max_decisions=state["max_decisions"],
+            **details,
+        )
+
     # AI Engineering: Budgeted model invocation.
     #
     # Supplies accepted investigation state and runtime
@@ -134,6 +158,14 @@ class InvestigationGraph:
             }
 
         decisions_used = state["decisions_used"] + 1
+
+        self._emit(
+            {
+                **state,
+                "decisions_used": decisions_used,
+            },
+            "decision_requested",
+        )
 
         logger.info(
             "Investigation decisions: %d/%d",
@@ -219,6 +251,12 @@ class InvestigationGraph:
         except AdmissionError:
             logger.warning("Investigation stopped: admission rejected")
 
+            self._emit(
+                state,
+                "decision_rejected",
+                stop_reason="Observation rejected by admission",
+            )
+
             return {
                 "investigation": replace(
                     investigation,
@@ -238,6 +276,28 @@ class InvestigationGraph:
             )
 
         logger.info("Investigation decision accepted")
+
+        action = decision.action
+
+        details = {}
+
+        if isinstance(action, ObserveAction):
+            details = {
+                "capability": action.capability,
+                "target": action.target,
+                "objective": action.question_to_resolve,
+            }
+
+        self._emit(
+            {
+                **state,
+                "investigation": candidate,
+                "feedback": None,
+                "repairs_used": 0,
+            },
+            "decision_accepted",
+            **details,
+        )
 
         return {
             "investigation": candidate,
@@ -272,6 +332,12 @@ class InvestigationGraph:
         logger.warning(
             "Decision rejected: code=%s",
             feedback.code,
+        )
+
+        InvestigationGraph._emit(
+            state,
+            "decision_rejected",
+            feedback=feedback,
         )
 
         if state["decisions_used"] >= state["max_decisions"]:
@@ -354,6 +420,14 @@ class InvestigationGraph:
                 "stop_reason": "Observation budget exhausted",
             }
 
+        self._emit(
+            state,
+            "observation_started",
+            capability=decision.action.capability,
+            target=decision.action.target,
+            objective=decision.action.question_to_resolve,
+        )
+
         try:
             updated = self._executor.execute_observation(
                 investigation,
@@ -370,6 +444,17 @@ class InvestigationGraph:
                 ),
                 "stop_reason": "Observation rejected by admission",
             }
+
+        self._emit(
+            {
+                **state,
+                "investigation": updated,
+            },
+            "observation_completed",
+            capability=decision.action.capability,
+            target=decision.action.target,
+            objective=decision.action.question_to_resolve,
+        )
 
         return {"investigation": updated}
 
@@ -438,6 +523,8 @@ class InvestigationGraph:
         investigation: InvestigationState,
         max_decisions: int = 10,
         max_repairs: int = 2,
+        *,
+        observer: InvestigationObserver | None = None,
     ) -> GraphState:
         if max_decisions < 1:
             raise ValueError("Decision budget must be positive")
@@ -455,15 +542,28 @@ class InvestigationGraph:
             "feedback": None,
             "assessment": None,
             "stop_reason": None,
+            "events": InvestigationEventStream(observer),
         }
 
         logger.info("Starting autonomous investigation")
+
+        self._emit(
+            initial_state,
+            "investigation_started",
+        )
 
         result = self._graph.invoke(
             initial_state,
             config={
                 "recursion_limit": max_decisions * 4 + 5,
             },
+        )
+
+        self._emit(
+            result,
+            "investigation_finished",
+            assessment=result["assessment"],
+            stop_reason=result["stop_reason"],
         )
 
         logger.info(
