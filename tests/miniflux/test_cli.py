@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, Mock
 import pytest
 from langchain_core.messages import AIMessage
 
-from veritas import __main__ as cli
+from veritas import legacy_cli as cli
 from veritas.domain.interpretation import EngineeringInterpretation
 from veritas.miniflux.investigate import InvestigationOutcome
 
