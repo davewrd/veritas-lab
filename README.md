@@ -1,19 +1,36 @@
 # VERITAS Lab
 
-An AI-native engineering investigator that compares deployed application environments, forms causal hypotheses, conducts controlled experiments, and produces reproducible findings.
+An AI-native operational engineering investigator that autonomously gathers evidence, develops competing hypotheses and produces evidence-backed assessments through bounded, authorised investigations.
 
-## Initial Scope
+## Architecture
 
-Local, disposable Linux application environments.
+- Adaptive agent orchestration using LangGraph.
+- Structured model decisions and dynamic context engineering.
+- Deterministic validation and independent capability admission.
+- Trusted operational execution and evidence collection.
+- Live investigation observability.
 
-## First Acceptance Criteria
+## Current Scope
 
-One agent-selected intervention that explains a real application failure and passes independent functional verification.
+Read-only investigation of simulated application environments, progressing towards real operational infrastructure.
 
-## Out of Scope (Initially)
+## Getting Started
 
-- Production remediation
-- General environment cloning
-- Kubernetes
-- Windows execution
-- Multi-agent orchestration
+```bash
+uv sync
+
+uv run veritas investigate \
+  --environment paperless-simulated \
+  --question "Incoming documents are not being processed. Investigate the cause."
+```
+
+## Development
+
+```bash
+uv run pytest -q
+uv run ruff check .
+```
+
+## Project Status
+
+Active development focused on agentic AI engineering, behavioural evaluation, diagnostic reliability and operational safety.

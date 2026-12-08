@@ -22,7 +22,7 @@ ValidationCode = Literal[
     "evidence_not_observed",
     "missing_hypothesis",
     "duplicate_hypothesis",
-    "unvalid_hypothesis",
+    "invalid_hypothesis",
     "invalid_conclusion",
 ]
 
