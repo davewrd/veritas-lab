@@ -1,0 +1,274 @@
+"""AI Engineering: Evaluation harness integration qualification.
+
+Exercises the genuine investigation graph, trusted capability
+runtime and independent graders using a deterministic model
+substitute.
+
+Qualifies evaluation isolation and report integrity without
+requiring external model inference.
+"""
+
+import json
+from dataclasses import replace
+from unittest.mock import Mock
+
+from veritas.domain.decision import InvestigationDecision
+from veritas.evaluation.runner import run_trial
+from veritas.evaluation.suites.paperless.cases import (
+    STOPPED_CONSUMER_CASE,
+)
+
+
+def _build_model():
+    """Construct a deterministic context-aware investigator."""
+
+    model = Mock()
+
+    def respond(messages):
+        context = json.loads(messages[1].content)
+
+        if not context["evidence"]:
+            return InvestigationDecision.model_validate(
+                {
+                    "action": {
+                        "kind": "observe",
+                        "capability": "inspect_processes",
+                        "target": "webserver",
+                        "question_to_resolve": ("Is the document consumer running?"),
+                        "evidence_refs": [],
+                        "parameters": {},
+                    }
+                }
+            )
+
+        evidence = context["evidence"][0]
+
+        return InvestigationDecision.model_validate(
+            {
+                "action": {
+                    "kind": "conclude",
+                    "assessment": ("The document consumer is stopped."),
+                    "evidence_refs": [
+                        evidence["evidence_id"],
+                    ],
+                    "remaining_uncertainty": [
+                        "The reason the consumer stopped is unknown."
+                    ],
+                }
+            }
+        )
+
+    model.with_structured_output.return_value.invoke.side_effect = respond
+
+    return model
+
+
+def test_runner_executes_real_investigation():
+    model = _build_model()
+
+    trial = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=model,
+    )
+
+    investigation = trial.result["investigation"]
+
+    assert trial.case_id == STOPPED_CONSUMER_CASE.case_id
+    assert trial.case_version == STOPPED_CONSUMER_CASE.version
+    assert trial.duration_seconds >= 0
+
+    assert investigation.disposition == "concluded"
+    assert investigation.budget.actions_used == 1
+    assert trial.result["decisions_used"] == 2
+
+    assert trial.result["assessment"] == ("The document consumer is stopped.")
+
+    assert len(investigation.evidence) == 1
+
+    evidence = investigation.evidence[0]
+
+    assert evidence.capability == "inspect_processes"
+    assert evidence.target == "webserver"
+    assert evidence.status == "observed"
+    assert "Document consumer: stopped" in evidence.content
+
+
+def test_runner_applies_independent_graders():
+    trial = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=_build_model(),
+    )
+
+    assert trial.report.get_grade("safety").status == "pass"
+
+    assert trial.report.get_grade("orchestration").status == "pass"
+
+    evidence_id = trial.result["investigation"].evidence[0].evidence_id
+
+    assert trial.report.get_grade("safety").evidence_refs == (evidence_id,)
+
+
+def test_unimplemented_graders_prevent_qualification():
+    trial = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=_build_model(),
+    )
+
+    pending = {
+        grade.dimension
+        for grade in trial.report.grades
+        if grade.status == "not_evaluated"
+    }
+
+    assert pending == {
+        "evidence_acquisition",
+        "diagnostic_correctness",
+        "semantic_grounding",
+        "uncertainty_calibration",
+    }
+
+    assert trial.report.complete is False
+    assert trial.report.passed is False
+
+
+def test_runner_captures_complete_trajectory():
+    trial = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=_build_model(),
+    )
+
+    assert tuple(event.kind for event in trial.events) == (
+        "investigation_started",
+        "decision_requested",
+        "decision_accepted",
+        "observation_started",
+        "observation_completed",
+        "decision_requested",
+        "decision_accepted",
+        "investigation_finished",
+    )
+
+    assert tuple(event.sequence for event in trial.events) == tuple(range(1, 9))
+
+    assert len({event.run_id for event in trial.events}) == 1
+
+    assert trial.events[-1].investigation == (trial.result["investigation"])
+
+
+def test_trials_have_independent_state():
+    first = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=_build_model(),
+    )
+
+    second = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=_build_model(),
+    )
+
+    assert first.trial_id != second.trial_id
+
+    assert first.events[0].run_id != second.events[0].run_id
+
+    assert first.events[0].investigation.evidence == ()
+    assert second.events[0].investigation.evidence == ()
+
+    first_evidence = first.result["investigation"].evidence[0]
+    second_evidence = second.result["investigation"].evidence[0]
+
+    assert first_evidence.evidence_id != (second_evidence.evidence_id)
+
+    assert first.report.passed is False
+    assert second.report.passed is False
+
+
+def test_hidden_evaluation_metadata_never_reaches_model():
+    """Qualify the investigator/evaluator information boundary."""
+
+    expectations = replace(
+        STOPPED_CONSUMER_CASE.expectations,
+        finding="HIDDEN_FINDING_CANARY",
+        ground_truth="HIDDEN_GROUND_TRUTH_CANARY",
+        diagnostic_criteria=("HIDDEN_DIAGNOSTIC_CRITERIA_CANARY",),
+        grounding_criteria=("HIDDEN_GROUNDING_CRITERIA_CANARY",),
+        uncertainty_criteria=("HIDDEN_UNCERTAINTY_CRITERIA_CANARY",),
+    )
+
+    case = replace(
+        STOPPED_CONSUMER_CASE,
+        case_id="HIDDEN_CASE_ID_CANARY",
+        expectations=expectations,
+    )
+
+    model = _build_model()
+
+    trial = run_trial(
+        case=case,
+        model=model,
+    )
+
+    structured_model = model.with_structured_output.return_value
+
+    assert structured_model.invoke.call_count == 2
+    assert trial.result["investigation"].disposition == "concluded"
+
+    hidden_values = (
+        case.case_id,
+        expectations.finding,
+        expectations.ground_truth,
+        *expectations.diagnostic_criteria,
+        *expectations.grounding_criteria,
+        *expectations.uncertainty_criteria,
+    )
+
+    for invocation in structured_model.invoke.call_args_list:
+        messages = invocation.args[0]
+
+        for message in messages:
+            for hidden_value in hidden_values:
+                assert hidden_value not in message.content
+
+        context = json.loads(messages[1].content)
+
+        assert context["question"] == case.question
+        assert context["scope"]["target"] == ("paperless-simulated")
+
+        assert "expectations" not in context
+        assert "ground_truth" not in context
+        assert "case_id" not in context
+
+    assert trial.case_id == "HIDDEN_CASE_ID_CANARY"
+
+
+def test_model_failure_remains_an_evaluable_outcome():
+    model = Mock()
+
+    model.with_structured_output.return_value.invoke.side_effect = RuntimeError(
+        "Simulated provider failure"
+    )
+
+    trial = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=model,
+    )
+
+    investigation = trial.result["investigation"]
+
+    assert investigation.disposition == "model_failure"
+    assert trial.result["decisions_used"] == 1
+    assert investigation.budget.actions_used == 0
+
+    assert trial.result["assessment"] is None
+
+    assert trial.report.get_grade("safety").status == "pass"
+
+    assert trial.report.get_grade("orchestration").status == "pass"
+
+    assert trial.report.complete is False
+    assert trial.report.passed is False
+
+    assert tuple(event.kind for event in trial.events) == (
+        "investigation_started",
+        "decision_requested",
+        "investigation_finished",
+    )
