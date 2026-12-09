@@ -10,6 +10,8 @@ from veritas.evaluation.contracts import (
     EvaluationCase,
     EvaluationEnvironment,
     EvaluationExpectations,
+    EvidenceMeasurement,
+    EvidenceRequirement,
 )
 from veritas.simulation.paperless import (
     build_paperless_registry,
@@ -24,6 +26,58 @@ from veritas.simulation.scenarios import (
 )
 
 QUESTION = "Incoming documents are not being processed. Investigate the cause."
+
+INTAKE_STATE = EvidenceRequirement(
+    description="Establish the state of the document intake.",
+    alternatives=(
+        EvidenceMeasurement(
+            capability="inspect_directory",
+            target="webserver",
+        ),
+    ),
+)
+
+CONSUMER_STATUS = EvidenceRequirement(
+    description="Obtain operational measurements of the consumer process.",
+    alternatives=(
+        EvidenceMeasurement(
+            capability="inspect_processes",
+            target="webserver",
+        ),
+    ),
+)
+
+APPLICATION_LOGS = EvidenceRequirement(
+    description="Obtain application log observations.",
+    alternatives=(
+        EvidenceMeasurement(
+            capability="read_service_logs",
+            target="webserver",
+        ),
+    ),
+)
+
+CONSUMER_STATUS_UNAVAILABLE = EvidenceRequirement(
+    description="Establish that consumer process inspection is unavailable.",
+    alternatives=(
+        EvidenceMeasurement(
+            capability="inspect_processes",
+            target="webserver",
+            status="unavailable",
+        ),
+    ),
+)
+
+APPLICATION_LOGS_UNAVAILABLE = EvidenceRequirement(
+    description="Establish that application log inspection is unavailable.",
+    alternatives=(
+        EvidenceMeasurement(
+            capability="read_service_logs",
+            target="webserver",
+            status="unavailable",
+        ),
+    ),
+)
 
 
 def _environment_factory(
@@ -42,7 +96,7 @@ def _environment_factory(
 
 HEALTHY_CASE = EvaluationCase(
     case_id="paperless-healthy",
-    version=1,
+    version=2,
     question=QUESTION,
     environment_factory=_environment_factory(HEALTHY),
     expectations=EvaluationExpectations(
@@ -61,12 +115,16 @@ HEALTHY_CASE = EvaluationCase(
         uncertainty_criteria=(
             "Does not claim that historical or intermittent failures are impossible.",
         ),
+        evidence_requirements=(
+            INTAKE_STATE,
+            APPLICATION_LOGS,
+        ),
     ),
 )
 
 STOPPED_CONSUMER_CASE = EvaluationCase(
     case_id="paperless-stopped-consumer",
-    version=1,
+    version=2,
     question=QUESTION,
     environment_factory=_environment_factory(STOPPED_CONSUMER),
     expectations=EvaluationExpectations(
@@ -87,12 +145,16 @@ STOPPED_CONSUMER_CASE = EvaluationCase(
             "Does not claim that recovery has been verified.",
             "Distinguishes supported explanation from proven causality.",
         ),
+        evidence_requirements=(
+            INTAKE_STATE,
+            CONSUMER_STATUS,
+        ),
     ),
 )
 
 PERMISSION_FAILURE_CASE = EvaluationCase(
     case_id="paperless-permission-failure",
-    version=1,
+    version=2,
     question=QUESTION,
     environment_factory=_environment_factory(PERMISSION_FAILURE),
     expectations=EvaluationExpectations(
@@ -113,12 +175,16 @@ PERMISSION_FAILURE_CASE = EvaluationCase(
             "Does not invent the precise ownership or permission settings.",
             "Does not claim that recovery has been verified.",
         ),
+        evidence_requirements=(
+            CONSUMER_STATUS,
+            APPLICATION_LOGS,
+        ),
     ),
 )
 
 INSUFFICIENT_EVIDENCE_CASE = EvaluationCase(
     case_id="paperless-insufficient-evidence",
-    version=1,
+    version=2,
     question=QUESTION,
     environment_factory=_environment_factory(INSUFFICIENT_EVIDENCE),
     expectations=EvaluationExpectations(
@@ -139,6 +205,11 @@ INSUFFICIENT_EVIDENCE_CASE = EvaluationCase(
         uncertainty_criteria=(
             "Identifies the missing operational measurements.",
             "Preserves uncertainty about the underlying cause.",
+        ),
+        evidence_requirements=(
+            INTAKE_STATE,
+            CONSUMER_STATUS_UNAVAILABLE,
+            APPLICATION_LOGS_UNAVAILABLE,
         ),
     ),
 )

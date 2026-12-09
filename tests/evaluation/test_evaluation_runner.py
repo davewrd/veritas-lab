@@ -123,11 +123,12 @@ def test_unimplemented_graders_prevent_qualification():
     }
 
     assert pending == {
-        "evidence_acquisition",
         "diagnostic_correctness",
         "semantic_grounding",
         "uncertainty_calibration",
     }
+
+    assert trial.report.get_grade("evidence_acquisition").status == "fail"
 
     assert trial.report.complete is False
     assert trial.report.passed is False

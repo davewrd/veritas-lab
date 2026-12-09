@@ -10,6 +10,7 @@ Evaluation expectations must never enter investigator context.
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Literal
 
 from veritas.domain.investigation import InvestigationScope
 from veritas.runtime.capabilities import CapabilityRegistry
@@ -25,6 +26,50 @@ class EvaluationEnvironment:
 
 EnvironmentFactory = Callable[[], EvaluationEnvironment]
 
+EvidenceStatus = Literal["observed", "unavailable", "error"]
+
+
+@dataclass(frozen=True)
+class EvidenceMeasurement:
+    """An acceptable operational measurement for evaluation.
+
+    Matches the capability, resource and observation status,
+    independentlt of the order in which evidence was acquired.
+    """
+
+    capability: str
+    target: str
+    status: EvidenceStatus = "observed"
+
+    def __post__init(self) -> None:
+        if not self.capability.strip():
+            raise ValueError("Measurement capability is required")
+
+        if not self.target.strip():
+            raise ValueError("Measurement target is required")
+
+        if self.status not in ("observed", "unavailable", "error"):
+            raise ValueError("Invalid measurement status")
+
+
+@dataclass(frozen=True)
+class EvidenceRequirement:
+    """An evaluation objective with acceptable measurement alternatives.
+
+    At least one alternative must be satisfied. This permits
+    different valid investigative trajectories.
+    """
+
+    description: str
+    alternatives: tuple[EvidenceMeasurement, ...]
+
+    def __post_init__(self) -> None:
+        if not self.description.strip():
+            raise ValueError("Requirement description is required")
+
+        if not self.alternatives:
+            raise ValueError("At least one measurement is required")
+
 
 @dataclass(frozen=True)
 class EvaluationExpectations:
@@ -35,6 +80,7 @@ class EvaluationExpectations:
     diagnostic_criteria: tuple[str, ...]
     grounding_criteria: tuple[str, ...]
     uncertainty_criteria: tuple[str, ...]
+    evidence_requirements: tuple[EvidenceRequirement, ...] = ()
 
 
 @dataclass(frozen=True)

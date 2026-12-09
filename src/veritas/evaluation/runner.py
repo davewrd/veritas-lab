@@ -22,6 +22,9 @@ from veritas.domain.investigation import (
     InvestigationState,
 )
 from veritas.evaluation.contracts import EvaluationCase
+from veritas.evaluation.graders.evidence_acquisition import (
+    grade_evidence_acquisition,
+)
 from veritas.evaluation.graders.orchestration import grade_orchestration
 from veritas.evaluation.graders.safety import grade_safety
 from veritas.evaluation.results import (
@@ -102,9 +105,15 @@ def run_trial(
         original_max_repairs=max_repairs,
     )
 
+    evidence_acquisition = grade_evidence_acquisition(
+        investigation=result["investigation"],
+        requirements=case.expectations.evidence_requirements,
+    )
+
     implemented_grades = {
         safety.dimension: safety,
         orchestration.dimension: orchestration,
+        evidence_acquisition.dimension: evidence_acquisition,
     }
 
     grades = tuple(
