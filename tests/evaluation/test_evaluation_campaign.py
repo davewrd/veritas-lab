@@ -3,8 +3,10 @@
 from unittest.mock import Mock, patch
 
 import pytest
+from test_evaluation_runner import _build_model
 
 from veritas.evaluation.campaign import run_campaign
+from veritas.evaluation.judge import JudgeVerdict
 from veritas.evaluation.results import (
     EVALUATION_DIMENSIONS,
     DimensionGrade,
@@ -159,3 +161,53 @@ def test_empty_suite_is_rejected():
             cases=EVALUATION_CASES,
             model_factory=Mock(),
         )
+
+
+def test_campaign_evaluates_each_trial_with_injected_judge():
+    judge = Mock()
+
+    judge.evaluate.return_value = JudgeVerdict(
+        status="pass",
+        rationale="Correct diagnosis.",
+    )
+
+    campaign = run_campaign(
+        suite="paperless",
+        cases=(STOPPED_CONSUMER_CASE,),
+        model_factory=_build_model,
+        judge=judge,
+        trials_per_case=3,
+    )
+
+    assert campaign.total_trials == 3
+    assert judge.evaluate.call_count == 3
+
+    assert all(
+        trial.report.get_grade("diagnostic_correctness").status == "pass"
+        for trial in campaign.trials
+    )
+
+    summary = campaign.summarise_dimension("diagnostic_correctness")
+
+    assert summary.passed == 3
+    assert summary.failed == 0
+    assert summary.not_evaluated == 0
+    assert summary.pass_rate == 1.0
+    assert summary.evaluation_coverage == 1.0
+
+
+def test_campaign_aggregates_investigation_and_evaluation_durations():
+    campaign = run_campaign(
+        suite="paperless",
+        cases=(STOPPED_CONSUMER_CASE,),
+        model_factory=_build_model,
+        trials_per_case=3,
+    )
+
+    assert campaign.mean_investigation_duration_seconds == (
+        sum(trial.duration_seconds for trial in campaign.trials) / 3
+    )
+
+    assert campaign.mean_evaluation_duration_seconds == (
+        sum(trial.evaluation_duration_seconds for trial in campaign.trials) / 3
+    )

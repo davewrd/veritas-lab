@@ -86,7 +86,7 @@ class EvaluationPresenter:
 
         self._console.print(
             Text(
-                "Executing independent investigation trials...",
+                "Executing independent investigation trials and independent evaluations...",
                 style="dim",
             )
         )
@@ -113,8 +113,13 @@ class EvaluationPresenter:
             investigation.disposition,
         )
         details.add_row(
-            "Duration",
+            "Investigation duration",
             f"{trial.duration_seconds:.2f}s",
+        )
+
+        details.add_row(
+            "Evaluation duration",
+            f"{trial.evaluation_duration_seconds:.2f}s",
         )
         details.add_row(
             "Decisions",
@@ -225,6 +230,15 @@ class EvaluationPresenter:
         details.add_row(
             "Mean observations",
             f"{campaign.mean_observations:.2f}",
+        )
+        details.add_row(
+            "Mean investigation duration",
+            f"{campaign.mean_investigation_duration_seconds:.2f}s",
+        )
+
+        details.add_row(
+            "Mean evaluation duration",
+            f"{campaign.mean_evaluation_duration_seconds:.2f}s",
         )
         details.add_row(
             "Campaign duration",

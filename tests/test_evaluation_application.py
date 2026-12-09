@@ -55,6 +55,8 @@ def test_evaluation_returns_qualification_exit_code(
         ) as runner,
         patch("veritas.evaluate.EvaluationPresenter") as presenter,
         patch("veritas.evaluate.EvaluationStore") as store,
+        patch("veritas.evaluate.build_judge_model") as judge_factory,
+        patch("veritas.evaluate.SemanticJudge") as semantic_judge,
     ):
         result = run_evaluation(
             suite="paperless",
@@ -70,6 +72,12 @@ def test_evaluation_returns_qualification_exit_code(
     store.return_value.start_campaign.assert_called_once()
 
     store.return_value.finish_campaign.assert_called_once_with(campaign)
+
+    judge_factory.assert_called_once_with()
+
+    semantic_judge.assert_called_once_with(judge_factory.return_value)
+
+    assert runner.call_args.kwargs["judge"] is (semantic_judge.return_value)
 
 
 @pytest.mark.parametrize(
@@ -89,6 +97,7 @@ def test_invalid_configuration_prevents_campaign(
         patch("veritas.evaluate.run_campaign") as runner,
         patch("veritas.evaluate.EvaluationPresenter"),
         patch("veritas.evaluate.EvaluationStore") as store,
+        patch("veritas.evaluate.build_judge_model") as judge_factory,
     ):
         result = run_evaluation(
             suite=suite,
@@ -100,3 +109,34 @@ def test_invalid_configuration_prevents_campaign(
 
     runner.assert_not_called()
     store.assert_not_called()
+    judge_factory.assert_not_called()
+
+
+def test_judge_construction_failure_is_recorded():
+    with (
+        patch("veritas.evaluate.run_campaign") as runner,
+        patch("veritas.evaluate.EvaluationPresenter") as presenter,
+        patch("veritas.evaluate.EvaluationStore") as store,
+        patch(
+            "veritas.evaluate.build_judge_model",
+            side_effect=RuntimeError("Judge configuration failed"),
+        ),
+    ):
+        result = run_evaluation(
+            suite="paperless",
+            case_id=STOPPED_CONSUMER_CASE.case_id,
+        )
+
+    assert result == 1
+
+    runner.assert_not_called()
+
+    store.return_value.fail_campaign.assert_called_once_with(
+        error_type="RuntimeError",
+    )
+
+    store.return_value.finish_campaign.assert_not_called()
+
+    presenter.return_value.error.assert_called_once_with(
+        "Evaluation campaign interrupted: RuntimeError"
+    )

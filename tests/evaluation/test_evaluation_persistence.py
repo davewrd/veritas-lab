@@ -1,11 +1,16 @@
 """Qualification of durable evaluation experiment artifacts."""
 
 import json
+from unittest.mock import Mock
 
 import pytest
+from test_evaluation_runner import _build_model
 
+from veritas.evaluation.campaign import run_campaign
+from veritas.evaluation.judge import JudgeVerdict
 from veritas.evaluation.persistence import (
     EvaluationStore,
+    capture_judge_configuration,
     capture_model_configuration,
 )
 from veritas.evaluation.suites.paperless.cases import (
@@ -41,7 +46,8 @@ def test_store_creates_versioned_manifest(tmp_path):
 
     manifest = json.loads((store.directory / "campaign.json").read_text())
 
-    assert manifest["schema_version"] == 1
+    assert manifest["schema_version"] == 2
+    assert manifest["judge_configuration"] is None
     assert manifest["campaign_id"] == "example-campaign"
     assert manifest["status"] == "running"
     assert manifest["planned_trials"] == 3
@@ -99,3 +105,152 @@ def test_model_configuration_excludes_credentials(monkeypatch):
     }
 
     assert "SECRET_CANARY" not in json.dumps(configuration)
+
+
+def test_capture_default_judge_configuration(monkeypatch):
+    monkeypatch.delenv(
+        "VERITAS_JUDGE_PROVIDER",
+        raising=False,
+    )
+
+    monkeypatch.delenv(
+        "VERITAS_JUDGE_MODEL",
+        raising=False,
+    )
+
+    assert capture_judge_configuration() == {
+        "provider": "openai",
+        "model": "gpt-5.1",
+    }
+
+
+def test_capture_explicit_judge_configuration(monkeypatch):
+    monkeypatch.setenv(
+        "VERITAS_JUDGE_PROVIDER",
+        "ollama",
+    )
+
+    monkeypatch.setenv(
+        "VERITAS_JUDGE_MODEL",
+        "judge-model",
+    )
+
+    assert capture_judge_configuration() == {
+        "provider": "ollama",
+        "model": "judge-model",
+    }
+
+
+def test_store_persists_trial_evaluation_results(tmp_path):
+    store = _start_store(tmp_path)
+
+    judge = Mock()
+
+    judge.evaluate.return_value = JudgeVerdict(
+        status="pass",
+        rationale="Correct diagnosis.",
+    )
+
+    campaign = run_campaign(
+        suite="paperless",
+        cases=(STOPPED_CONSUMER_CASE,),
+        model_factory=_build_model,
+        judge=judge,
+        campaign_id=store.campaign_id,
+    )
+
+    trial = campaign.trials[0]
+
+    store.save_trial(trial)
+
+    path = store.trials_directory / f"{trial.trial_id}.json"
+
+    payload = json.loads(path.read_text())
+
+    assert payload["schema_version"] == 2
+    assert payload["trial_id"] == trial.trial_id
+    assert payload["campaign_id"] == store.campaign_id
+
+    assert payload["duration_seconds"] == trial.duration_seconds
+
+    assert payload["evaluation_duration_seconds"] == (trial.evaluation_duration_seconds)
+
+    grades = {grade["dimension"]: grade for grade in payload["evaluation"]["grades"]}
+
+    assert grades["diagnostic_correctness"]["status"] == "pass"
+
+    assert grades["diagnostic_correctness"]["rationale"] == ("Correct diagnosis.")
+
+    manifest = json.loads((store.directory / "campaign.json").read_text())
+
+    assert manifest["trial_ids"] == [trial.trial_id]
+
+
+def test_store_persists_completed_campaign_summary(tmp_path):
+    store = _start_store(tmp_path)
+
+    campaign = run_campaign(
+        suite="paperless",
+        cases=(STOPPED_CONSUMER_CASE,),
+        model_factory=_build_model,
+        trials_per_case=3,
+        campaign_id=store.campaign_id,
+        observer=store.save_trial,
+    )
+
+    store.finish_campaign(campaign)
+
+    manifest = json.loads((store.directory / "campaign.json").read_text())
+
+    assert manifest["status"] == "completed"
+    assert manifest["finished_at"]
+    assert manifest["summary"]["total_trials"] == 3
+
+    assert manifest["summary"]["mean_investigation_duration_seconds"] == (
+        campaign.mean_investigation_duration_seconds
+    )
+
+    assert manifest["summary"]["mean_evaluation_duration_seconds"] == (
+        campaign.mean_evaluation_duration_seconds
+    )
+
+    assert manifest["summary"]["duration_seconds"] == (campaign.duration_seconds)
+
+    assert manifest["trial_ids"] == [trial.trial_id for trial in campaign.trials]
+
+
+def test_store_persists_judge_configuration(tmp_path):
+    store = EvaluationStore(
+        root=tmp_path,
+        campaign_id="judge-configuration-test",
+    )
+
+    store.start_campaign(
+        suite="paperless",
+        cases=(STOPPED_CONSUMER_CASE,),
+        trials_per_case=1,
+        model_configuration={
+            "provider": "ollama",
+            "model": "investigator-model",
+        },
+        judge_configuration={
+            "provider": "openai",
+            "model": "judge-model",
+        },
+        source_revision="test-revision",
+        max_actions=8,
+        max_decisions=12,
+        max_repairs=2,
+    )
+
+    manifest = json.loads((store.directory / "campaign.json").read_text())
+
+    assert manifest["judge_configuration"] == {
+        "provider": "openai",
+        "model": "judge-model",
+    }
+
+    assert manifest["model_configuration"] == {
+        "provider": "ollama",
+        "model": "investigator-model",
+    }

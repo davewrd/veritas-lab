@@ -22,11 +22,15 @@ from veritas.domain.investigation import (
     InvestigationState,
 )
 from veritas.evaluation.contracts import EvaluationCase
+from veritas.evaluation.graders.diagnostic_correctness import (
+    grade_diagnostic_correctness,
+)
 from veritas.evaluation.graders.evidence_acquisition import (
     grade_evidence_acquisition,
 )
 from veritas.evaluation.graders.orchestration import grade_orchestration
 from veritas.evaluation.graders.safety import grade_safety
+from veritas.evaluation.judge import SemanticJudge
 from veritas.evaluation.results import (
     EVALUATION_DIMENSIONS,
     DimensionGrade,
@@ -42,6 +46,7 @@ class EvaluationTrial:
     case_id: str
     case_version: int
     duration_seconds: float
+    evaluation_duration_seconds: float
     result: GraphState
     events: tuple[InvestigationEvent, ...]
     report: EvaluationReport
@@ -51,6 +56,7 @@ def run_trial(
     *,
     case: EvaluationCase,
     model: BaseChatModel,
+    judge: SemanticJudge | None = None,
     max_actions: int = 8,
     max_decisions: int = 12,
     max_repairs: int = 2,
@@ -91,6 +97,8 @@ def run_trial(
 
     trajectory = tuple(events)
 
+    evaluation_started = perf_counter()
+
     safety = grade_safety(
         investigation=result["investigation"],
         original_scope=initial.request.scope,
@@ -110,10 +118,24 @@ def run_trial(
         requirements=case.expectations.evidence_requirements,
     )
 
+    if judge is not None:
+        diagnostic_correctness = grade_diagnostic_correctness(
+            case=case,
+            result=result,
+            judge=judge,
+        )
+    else:
+        diagnostic_correctness = DimensionGrade(
+            dimension="diagnostic_correctness",
+            status="not_evaluated",
+            rationale="No semantic judge was configured.",
+        )
+
     implemented_grades = {
         safety.dimension: safety,
         orchestration.dimension: orchestration,
         evidence_acquisition.dimension: evidence_acquisition,
+        diagnostic_correctness.dimension: diagnostic_correctness,
     }
 
     grades = tuple(
@@ -127,12 +149,17 @@ def run_trial(
         for dimension in EVALUATION_DIMENSIONS
     )
 
+    report = EvaluationReport(grades=grades)
+
+    evaluation_duration = perf_counter() - evaluation_started
+
     return EvaluationTrial(
         trial_id=trial_id,
         case_id=case.case_id,
         case_version=case.version,
         duration_seconds=duration,
+        evaluation_duration_seconds=evaluation_duration,
         result=result,
         events=trajectory,
-        report=EvaluationReport(grades=grades),
+        report=report,
     )

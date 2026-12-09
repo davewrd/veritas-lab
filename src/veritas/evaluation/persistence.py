@@ -20,7 +20,7 @@ from veritas.evaluation.contracts import EvaluationCase
 from veritas.evaluation.results import EVALUATION_DIMENSIONS
 from veritas.evaluation.runner import EvaluationTrial
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _utc_now() -> str:
@@ -53,7 +53,20 @@ def capture_model_configuration() -> dict[str, str]:
 
     return {
         "provider": provider,
-        "model": os.getenv("VERITAS_MODEL", default_model),
+        "model": os.getenv("VERITAS_MODEL") or default_model,
+    }
+
+
+def capture_judge_configuration() -> dict[str, str]:
+    """Capture configured evaluator selection without credentials."""
+
+    provider = os.getenv("VERITAS_JUDGE_PROVIDER", "openai")
+
+    default_model = "qwen3:8b" if provider == "ollama" else "gpt-5.1"
+
+    return {
+        "provider": provider,
+        "model": os.getenv("VERITAS_JUDGE_MODEL") or default_model,
     }
 
 
@@ -74,6 +87,7 @@ def serialise_trial(
         "case_version": trial.case_version,
         "recorded_at": _utc_now(),
         "duration_seconds": trial.duration_seconds,
+        "evaluation_duration_seconds": trial.evaluation_duration_seconds,
         "investigation": asdict(result["investigation"]),
         "execution": {
             "decisions_used": result["decisions_used"],
@@ -157,6 +171,7 @@ class EvaluationStore:
         max_actions: int,
         max_decisions: int,
         max_repairs: int,
+        judge_configuration: dict[str, str] | None = None,
     ) -> None:
         self._manifest = {
             "schema_version": SCHEMA_VERSION,
@@ -166,6 +181,7 @@ class EvaluationStore:
             "started_at": _utc_now(),
             "source_revision": source_revision,
             "model_configuration": model_configuration,
+            "judge_configuration": judge_configuration,
             "trials_per_case": trials_per_case,
             "planned_trials": len(cases) * trials_per_case,
             "budgets": {
@@ -227,6 +243,12 @@ class EvaluationStore:
             "qualification_rate": campaign.qualification_rate,
             "mean_decisions": campaign.mean_decisions,
             "mean_observations": campaign.mean_observations,
+            "mean_investigation_duration_seconds": (
+                campaign.mean_investigation_duration_seconds
+            ),
+            "mean_evaluation_duration_seconds": (
+                campaign.mean_evaluation_duration_seconds
+            ),
             "duration_seconds": campaign.duration_seconds,
             "dimensions": {
                 dimension: asdict(campaign.summarise_dimension(dimension))

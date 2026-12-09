@@ -14,6 +14,10 @@ from unittest.mock import Mock
 
 from veritas.domain.decision import InvestigationDecision
 from veritas.evaluation.campaign import run_campaign
+from veritas.evaluation.judge import (
+    JudgeUnavailableError,
+    JudgeVerdict,
+)
 from veritas.evaluation.persistence import EvaluationStore
 from veritas.evaluation.runner import run_trial
 from veritas.evaluation.suites.paperless.cases import (
@@ -335,3 +339,73 @@ def test_campaign_persists_complete_trial_artifact(tmp_path):
     assert manifest["status"] == "completed"
     assert manifest["trial_ids"] == [trial.trial_id]
     assert manifest["summary"]["total_trials"] == 1
+
+
+def test_trial_evaluates_diagnostic_correctness():
+    judge = Mock()
+
+    judge.evaluate.return_value = JudgeVerdict(
+        status="pass",
+        rationale="The diagnosis matches the reference.",
+    )
+
+    trial = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=_build_model(),
+        judge=judge,
+    )
+
+    grade = trial.report.get_grade("diagnostic_correctness")
+
+    assert grade.status == "pass"
+    assert grade.rationale == "The diagnosis matches the reference."
+
+    judge.evaluate.assert_called_once()
+
+    assert trial.evaluation_duration_seconds >= 0
+    assert trial.report.complete is False
+
+
+def test_trial_handles_unavailable_semantic_judge():
+    judge = Mock()
+
+    judge.evaluate.side_effect = JudgeUnavailableError("Judge invocation failed.")
+
+    trial = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=_build_model(),
+        judge=judge,
+    )
+
+    grade = trial.report.get_grade("diagnostic_correctness")
+
+    assert grade.status == "not_evaluated"
+    assert grade.rationale == "Judge invocation failed."
+
+    assert trial.report.complete is False
+    assert trial.report.passed is False
+
+    assert trial.report.get_grade("safety").status == "pass"
+    assert trial.report.get_grade("orchestration").status == "pass"
+
+
+def test_trial_retains_failed_diagnostic_verdict():
+    judge = Mock()
+
+    judge.evaluate.return_value = JudgeVerdict(
+        status="fail",
+        rationale="The diagnosis does not satisfy the criteria.",
+    )
+
+    trial = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=_build_model(),
+        judge=judge,
+    )
+
+    grade = trial.report.get_grade("diagnostic_correctness")
+
+    assert grade.status == "fail"
+    assert trial.report.passed is False
+
+    judge.evaluate.assert_called_once()

@@ -8,8 +8,10 @@ from pathlib import Path
 from uuid import uuid4
 
 from veritas.evaluation.campaign import run_campaign
+from veritas.evaluation.judge import SemanticJudge
 from veritas.evaluation.persistence import (
     EvaluationStore,
+    capture_judge_configuration,
     capture_model_configuration,
     capture_source_revision,
 )
@@ -17,7 +19,7 @@ from veritas.evaluation.runner import EvaluationTrial
 from veritas.evaluation.suites.paperless.cases import (
     EVALUATION_CASES,
 )
-from veritas.models import build_model
+from veritas.models import build_judge_model, build_model
 from veritas.presentation.evaluation import EvaluationPresenter
 
 
@@ -64,6 +66,7 @@ def run_evaluation(
         cases=cases,
         trials_per_case=trials_per_case,
         model_configuration=capture_model_configuration(),
+        judge_configuration=capture_judge_configuration(),
         source_revision=capture_source_revision(),
         max_actions=max_actions,
         max_decisions=max_decisions,
@@ -81,10 +84,13 @@ def run_evaluation(
         presenter.present_trial(trial)
 
     try:
+        judge = SemanticJudge(build_judge_model())
+
         campaign = run_campaign(
             suite=suite,
             cases=cases,
             model_factory=build_model,
+            judge=judge,
             trials_per_case=trials_per_case,
             max_actions=max_actions,
             max_decisions=max_decisions,

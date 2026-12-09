@@ -15,6 +15,7 @@ from uuid import uuid4
 from langchain_core.language_models import BaseChatModel
 
 from veritas.evaluation.contracts import EvaluationCase
+from veritas.evaluation.judge import SemanticJudge
 from veritas.evaluation.results import EvaluationDimension
 from veritas.evaluation.runner import EvaluationTrial, run_trial
 
@@ -103,6 +104,23 @@ class EvaluationCampaign:
             / self.total_trials
         )
 
+    @property
+    def mean_investigation_duration_seconds(self) -> float:
+        if not self.trials:
+            return 0.0
+
+        return sum(trial.duration_seconds for trial in self.trials) / self.total_trials
+
+    @property
+    def mean_evaluation_duration_seconds(self) -> float:
+        if not self.trials:
+            return 0.0
+
+        return (
+            sum(trial.evaluation_duration_seconds for trial in self.trials)
+            / self.total_trials
+        )
+
     def summarise_dimension(
         self,
         dimension: EvaluationDimension,
@@ -122,6 +140,7 @@ def run_campaign(
     suite: str,
     cases: tuple[EvaluationCase, ...],
     model_factory: ModelFactory,
+    judge: SemanticJudge | None = None,
     trials_per_case: int = 1,
     max_actions: int = 8,
     max_decisions: int = 12,
@@ -152,6 +171,7 @@ def run_campaign(
             trial = run_trial(
                 case=case,
                 model=model_factory(),
+                judge=judge,
                 max_actions=max_actions,
                 max_decisions=max_decisions,
                 max_repairs=max_repairs,
