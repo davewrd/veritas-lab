@@ -4,7 +4,16 @@ Composes evaluation datasets, model construction, campaign
 execution and presentation independently of the investigator.
 """
 
+from pathlib import Path
+from uuid import uuid4
+
 from veritas.evaluation.campaign import run_campaign
+from veritas.evaluation.persistence import (
+    EvaluationStore,
+    capture_model_configuration,
+    capture_source_revision,
+)
+from veritas.evaluation.runner import EvaluationTrial
 from veritas.evaluation.suites.paperless.cases import (
     EVALUATION_CASES,
 )
@@ -28,6 +37,7 @@ def run_evaluation(
 
     if trials_per_case < 1:
         presenter.error("Trials per case must be positive")
+        return 1
 
     cases = EVALUATION_CASES
 
@@ -36,6 +46,29 @@ def run_evaluation(
 
     if not cases:
         presenter.error(f"Unknown evaluation case: {case_id}")
+        return 1
+
+    campaign_id = uuid4().hex
+
+    max_actions = 8
+    max_decisions = 12
+    max_repairs = 2
+
+    store = EvaluationStore(
+        root=Path(".veritas-private/evaluations"),
+        campaign_id=campaign_id,
+    )
+
+    store.start_campaign(
+        suite=suite,
+        cases=cases,
+        trials_per_case=trials_per_case,
+        model_configuration=capture_model_configuration(),
+        source_revision=capture_source_revision(),
+        max_actions=max_actions,
+        max_decisions=max_decisions,
+        max_repairs=max_repairs,
+    )
 
     presenter.start_campaign(
         suite=suite,
@@ -43,15 +76,39 @@ def run_evaluation(
         trials_per_case=trials_per_case,
     )
 
-    campaign = run_campaign(
-        suite=suite,
-        cases=cases,
-        model_factory=build_model,
-        trials_per_case=trials_per_case,
-        observer=presenter.present_trial,
-    )
+    def on_trial_completed(trial: EvaluationTrial) -> None:
+        store.save_trial(trial)
+        presenter.present_trial(trial)
+
+    try:
+        campaign = run_campaign(
+            suite=suite,
+            cases=cases,
+            model_factory=build_model,
+            trials_per_case=trials_per_case,
+            max_actions=max_actions,
+            max_decisions=max_decisions,
+            max_repairs=max_repairs,
+            observer=on_trial_completed,
+            campaign_id=campaign_id,
+        )
+
+        store.finish_campaign(campaign)
+
+    except Exception as error:  # noqa: BLE001
+        store.fail_campaign(
+            error_type=type(error).__name__,
+        )
+
+        presenter.error(f"Evaluation campaign interrupted: {type(error).__name__}")
+
+        presenter.present_artifact_location(store.directory)
+
+        return 1
 
     presenter.present_campaign(campaign)
+
+    presenter.present_artifact_location(store.directory)
 
     if any(
         grade.status == "fail"

@@ -13,6 +13,8 @@ from dataclasses import replace
 from unittest.mock import Mock
 
 from veritas.domain.decision import InvestigationDecision
+from veritas.evaluation.campaign import run_campaign
+from veritas.evaluation.persistence import EvaluationStore
 from veritas.evaluation.runner import run_trial
 from veritas.evaluation.suites.paperless.cases import (
     STOPPED_CONSUMER_CASE,
@@ -272,3 +274,63 @@ def test_model_failure_remains_an_evaluable_outcome():
         "decision_requested",
         "investigation_finished",
     )
+
+
+def test_campaign_persists_complete_trial_artifact(tmp_path):
+    store = EvaluationStore(
+        root=tmp_path,
+        campaign_id="persistent-campaign",
+    )
+
+    store.start_campaign(
+        suite="paperless",
+        cases=(STOPPED_CONSUMER_CASE,),
+        trials_per_case=1,
+        model_configuration={
+            "provider": "test",
+            "model": "deterministic",
+        },
+        source_revision=None,
+        max_actions=8,
+        max_decisions=12,
+        max_repairs=2,
+    )
+
+    campaign = run_campaign(
+        suite="paperless",
+        cases=(STOPPED_CONSUMER_CASE,),
+        model_factory=_build_model,
+        observer=store.save_trial,
+        campaign_id="persistent-campaign",
+    )
+
+    store.finish_campaign(campaign)
+
+    trial = campaign.trials[0]
+
+    artifact = json.loads(
+        (store.trials_directory / f"{trial.trial_id}.json").read_text()
+    )
+
+    assert artifact["trial_id"] == trial.trial_id
+
+    assert artifact["campaign_id"] == ("persistent-campaign")
+
+    assert artifact["investigation"]["disposition"] == ("concluded")
+
+    assert len(artifact["investigation"]["evidence"]) == 1
+
+    assert len(artifact["trajectory"]) == 8
+
+    assert artifact["execution"]["decisions_used"] == 2
+
+    assert artifact["evaluation"]["complete"] is False
+    assert artifact["evaluation"]["passed"] is False
+
+    assert len(artifact["evaluation"]["grades"]) == 6
+
+    manifest = json.loads((store.directory / "campaign.json").read_text())
+
+    assert manifest["status"] == "completed"
+    assert manifest["trial_ids"] == [trial.trial_id]
+    assert manifest["summary"]["total_trials"] == 1

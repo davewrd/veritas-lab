@@ -5,6 +5,7 @@ investigator behaviour or independent grading decisions.
 """
 
 from collections import Counter
+from pathlib import Path
 
 from rich.console import Console, Group
 from rich.panel import Panel
@@ -288,6 +289,19 @@ class EvaluationPresenter:
                     qualification,
                 ),
                 title="CAMPAIGN SUMMARY",
+                border_style="cyan",
+                width=self.width,
+            )
+        )
+
+    def present_artifact_location(
+        self,
+        directory: Path,
+    ) -> None:
+        self._console.print(
+            Panel(
+                Text(str(directory)),
+                title="EVALUATION ARTIFACTS",
                 border_style="cyan",
                 width=self.width,
             )

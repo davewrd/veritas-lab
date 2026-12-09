@@ -127,6 +127,7 @@ def run_campaign(
     max_decisions: int = 12,
     max_repairs: int = 2,
     observer: TrialObserver | None = None,
+    campaign_id: str | None = None,
 ) -> EvaluationCampaign:
     """Execute independent trials against a selected evaluation dataset."""
 
@@ -139,7 +140,9 @@ def run_campaign(
     if trials_per_case < 1:
         raise ValueError("Trials per case must be positive")
 
-    campaign_id = uuid4().hex
+    if campaign_id is None:
+        campaign_id = uuid4().hex
+
     trials: list[EvaluationTrial] = []
 
     started = perf_counter()
