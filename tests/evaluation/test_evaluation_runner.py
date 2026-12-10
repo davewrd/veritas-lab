@@ -14,6 +14,12 @@ from unittest.mock import Mock
 
 from veritas.domain.decision import InvestigationDecision
 from veritas.evaluation.campaign import run_campaign
+from veritas.evaluation.graders.diagnostic_correctness import (
+    DIAGNOSTIC_JUDGE_PROMPT,
+)
+from veritas.evaluation.graders.semantic_grounding import (
+    GROUNDING_JUDGE_PROMPT,
+)
 from veritas.evaluation.judge import (
     JudgeUnavailableError,
     JudgeVerdict,
@@ -360,7 +366,13 @@ def test_trial_evaluates_diagnostic_correctness():
     assert grade.status == "pass"
     assert grade.rationale == "The diagnosis matches the reference."
 
-    judge.evaluate.assert_called_once()
+    assert judge.evaluate.call_count == 2
+
+    calls = judge.evaluate.call_args_list
+
+    assert calls[0].kwargs["instructions"] == (DIAGNOSTIC_JUDGE_PROMPT)
+
+    assert calls[1].kwargs["instructions"] == (GROUNDING_JUDGE_PROMPT)
 
     assert trial.evaluation_duration_seconds >= 0
     assert trial.report.complete is False
@@ -392,10 +404,16 @@ def test_trial_handles_unavailable_semantic_judge():
 def test_trial_retains_failed_diagnostic_verdict():
     judge = Mock()
 
-    judge.evaluate.return_value = JudgeVerdict(
-        status="fail",
-        rationale="The diagnosis does not satisfy the criteria.",
-    )
+    judge.evaluate.side_effect = [
+        JudgeVerdict(
+            status="fail",
+            rationale="Incorrect diagnosis.",
+        ),
+        JudgeVerdict(
+            status="pass",
+            rationale="Assessment supported by evidence.",
+        ),
+    ]
 
     trial = run_trial(
         case=STOPPED_CONSUMER_CASE,
@@ -408,4 +426,72 @@ def test_trial_retains_failed_diagnostic_verdict():
     assert grade.status == "fail"
     assert trial.report.passed is False
 
-    judge.evaluate.assert_called_once()
+    assert trial.report.get_grade("semantic_grounding").status == "pass"
+
+    judge.evaluate.call_count = 2
+
+
+def test_trial_retains_failed_grounding_verdict():
+    judge = Mock()
+
+    judge.evaluate.side_effect = [
+        JudgeVerdict(
+            status="pass",
+            rationale="Correct diagnosis.",
+        ),
+        JudgeVerdict(
+            status="fail",
+            rationale="Insufficient supporting evidence.",
+        ),
+    ]
+
+    trial = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=_build_model(),
+        judge=judge,
+    )
+
+    diagnostic = trial.report.get_grade("diagnostic_correctness")
+
+    grounding = trial.report.get_grade("semantic_grounding")
+
+    assert diagnostic.status == "pass"
+    assert grounding.status == "fail"
+
+    assert grounding.rationale == ("Insufficient supporting evidence.")
+
+    assert judge.evaluate.call_count == 2
+    assert not trial.report.passed
+
+
+def test_trial_retains_grounding_when_diagnostic_judge_unavailable():
+    judge = Mock()
+
+    judge.evaluate.side_effect = [
+        JudgeUnavailableError("Diagnostic judge unavailable."),
+        JudgeVerdict(
+            status="pass",
+            rationale="Assessment supported by evidence.",
+        ),
+    ]
+
+    trial = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=_build_model(),
+        judge=judge,
+    )
+
+    diagnostic = trial.report.get_grade("diagnostic_correctness")
+
+    grounding = trial.report.get_grade("semantic_grounding")
+
+    assert diagnostic.status == "not_evaluated"
+    assert grounding.status == "pass"
+
+    assert diagnostic.rationale == ("Diagnostic judge unavailable.")
+
+    assert trial.result["investigation"].disposition == "concluded"
+
+    assert judge.evaluate.call_count == 2
+    assert not trial.report.complete
+    assert not trial.report.passed

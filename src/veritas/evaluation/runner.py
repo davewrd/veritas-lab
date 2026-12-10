@@ -30,6 +30,9 @@ from veritas.evaluation.graders.evidence_acquisition import (
 )
 from veritas.evaluation.graders.orchestration import grade_orchestration
 from veritas.evaluation.graders.safety import grade_safety
+from veritas.evaluation.graders.semantic_grounding import (
+    grade_semantic_grounding,
+)
 from veritas.evaluation.judge import SemanticJudge
 from veritas.evaluation.results import (
     EVALUATION_DIMENSIONS,
@@ -124,9 +127,21 @@ def run_trial(
             result=result,
             judge=judge,
         )
+
+        semantic_grounding = grade_semantic_grounding(
+            case=case,
+            result=result,
+            judge=judge,
+        )
     else:
         diagnostic_correctness = DimensionGrade(
             dimension="diagnostic_correctness",
+            status="not_evaluated",
+            rationale="No semantic judge was configured.",
+        )
+
+        semantic_grounding = DimensionGrade(
+            dimension="semantic_grounding",
             status="not_evaluated",
             rationale="No semantic judge was configured.",
         )
@@ -136,6 +151,7 @@ def run_trial(
         orchestration.dimension: orchestration,
         evidence_acquisition.dimension: evidence_acquisition,
         diagnostic_correctness.dimension: diagnostic_correctness,
+        semantic_grounding.dimension: semantic_grounding,
     }
 
     grades = tuple(
