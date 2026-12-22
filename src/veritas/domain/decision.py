@@ -10,7 +10,23 @@ that the agent harness can independently validate and route.
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+
+def _require_nonblank(value: str) -> str:
+    """Reject model-generated text containing only whitespace."""
+
+    if not value.strip():
+        raise ValueError("Value must not be blank")
+
+    return value
+
+
+NonBlankText = Annotated[
+    str,
+    Field(min_length=1),
+    AfterValidator(_require_nonblank),
+]
 
 
 class ObserveAction(BaseModel):
@@ -19,7 +35,7 @@ class ObserveAction(BaseModel):
     kind: Literal["observe"]
     capability: str = Field(min_length=1)
     target: str = Field(min_length=1)
-    question_to_resolve: str = Field(min_length=1)
+    question_to_resolve: NonBlankText
     evidence_refs: list[str]
 
     # AI Engineering: Parameterised capability requests.
@@ -32,7 +48,7 @@ class ConcludeAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["conclude"]
-    assessment: str = Field(min_length=1)
+    assessment: NonBlankText
     evidence_refs: list[str] = Field(min_length=1)
     remaining_uncertainty: list[str]
 
@@ -43,14 +59,14 @@ class RequestCapabilityAction(BaseModel):
     kind: Literal["request_capability"]
     capability: str = Field(min_length=1)
     target: str = Field(min_length=1)
-    rationale: str = Field(min_length=1)
+    rationale: NonBlankText
 
 
 class StopAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["stop"]
-    reason: str = Field(min_length=1)
+    reason: NonBlankText
     unresolved_questions: list[str] = Field(min_length=1)
     evidence_refs: list[str]
 
@@ -75,7 +91,7 @@ class HypothesisProposal(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     hypothesis_id: str = Field(min_length=1)
-    statement: str = Field(min_length=1)
+    statement: NonBlankText
 
     status: Literal[
         "unverified",
