@@ -1,0 +1,49 @@
+name: veritas-paperless
+
+services:
+  broker:
+    image: docker.io/valkey/valkey:9.2.2-alpine@sha256:a1241b9530907b6bb22360e1dce3ccb47e18882f41b31a3d6c210000758d62c1
+    platform: linux/arm64
+    restart: "no"
+
+    volumes:
+      - broker-data:/data
+
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.2@sha256:28ad0e753f723df297a87b940c7922bb145b798c1c5b99ddaac20e5b0501ac6e
+    platform: linux/arm64
+    restart: "no"
+
+    depends_on:
+      - broker
+
+    ports:
+      - "127.0.0.1:8001:8000"
+
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBENGINE: sqlite
+
+      PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY:?Required}
+      PAPERLESS_URL: http://127.0.0.1:8001
+      PAPERLESS_COOKIE_PREFIX: veritas_
+
+      PAPERLESS_TIME_ZONE: UTC
+
+      PAPERLESS_TASK_WORKERS: "1"
+      PAPERLESS_THREADS_PER_WORKER: "1"
+
+      PAPERLESS_CONSUMER_POLLING: "2"
+      PAPERLESS_CONSUMER_RECURSIVE: "true"
+
+    volumes:
+      - application-data:/usr/src/paperless/data
+      - application-media:/usr/src/paperless/media
+
+      - ../../.veritas-private/labs/paperless-dev/consume:/usr/src/paperless/consume
+      - ../../.veritas-private/labs/paperless-dev/export:/usr/src/paperless/export
+
+volumes:
+  broker-data:
+  application-data:
+  application-media:
