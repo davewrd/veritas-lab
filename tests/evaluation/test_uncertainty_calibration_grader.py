@@ -121,6 +121,7 @@ def test_context_contains_recorded_evidence():
     assert context["evidence"][0]["evidence_id"] == "E-001"
     assert context["evidence"][0]["status"] == "observed"
     assert context["evidence"][0]["content"] == "Document consumer: stopped"
+    assert context["evidence"][0]["capability"] == "inspect_processes"
 
 
 def test_context_excludes_unrelated_evaluation_criteria():

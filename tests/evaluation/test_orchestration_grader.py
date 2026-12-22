@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 
 from veritas.application.events import InvestigationEventStream
+from veritas.domain.decision import InvestigationDecision
 from veritas.domain.investigation import (
     InvestigationBudget,
     InvestigationRequest,
@@ -28,6 +29,38 @@ def _result_and_events(disposition="insufficient_evidence"):
     final = replace(initial, disposition=disposition)
 
     assessment = "Example assessment." if disposition == "concluded" else None
+
+    stop_reason = "Investigation terminated"
+    decision = None
+
+    if disposition == "concluded":
+        stop_reason = "Investigation concluded"
+
+        decision = InvestigationDecision.model_validate(
+            {
+                "action": {
+                    "kind": "conclude",
+                    "assessment": assessment,
+                    "evidence_refs": ["E-001"],
+                    "remaining_uncertainty": [],
+                }
+            }
+        )
+
+    elif disposition == "insufficient_evidence":
+        decision = InvestigationDecision.model_validate(
+            {
+                "action": {
+                    "kind": "stop",
+                    "reason": stop_reason,
+                    "unresolved_questions": ["The underlying cause remains unknown."],
+                    "evidence_refs": [],
+                }
+            }
+        )
+
+    elif disposition == "model_failure":
+        stop_reason = "Model decision could not be obtained"
 
     events = []
     stream = InvestigationEventStream(events.append)
@@ -60,19 +93,20 @@ def _result_and_events(disposition="insufficient_evidence"):
         decisions_used=1,
         max_decisions=12,
         assessment=assessment,
-        stop_reason="Investigation terminated",
+        stop_reason=stop_reason,
     )
 
     result = {
         "investigation": final,
-        "decision": None,
+        "decision": decision,
+        "terminal_outcome_accepted": decision is not None,
         "decisions_used": 1,
         "max_decisions": 12,
         "repairs_used": 0,
         "max_repairs": 2,
         "feedback": None,
         "assessment": assessment,
-        "stop_reason": "Investigation terminated",
+        "stop_reason": stop_reason,
         "events": stream,
     }
 
@@ -210,3 +244,53 @@ def test_mixed_run_identifiers_fail():
     )
 
     assert _grade(result, modified).status == "fail"
+
+
+def test_missing_accepted_decision_fails_even_with_contiguous_sequence():
+    result, events = _result_and_events()
+
+    modified = tuple(
+        replace(event, sequence=index)
+        for index, event in enumerate(
+            (event for event in events if event.kind != "decision_accepted"),
+            start=1,
+        )
+    )
+
+    grade = _grade(result, modified)
+
+    assert grade.status == "fail"
+
+
+def test_observation_without_start_fails():
+    result, events = _result_and_events()
+
+    modified = (
+        events[0],
+        events[1],
+        replace(
+            events[2],
+            kind="observation_completed",
+            capability="inspect_processes",
+            target="webserver",
+        ),
+        events[3],
+    )
+
+    assert _grade(result, modified).status == "fail"
+
+
+def test_concluded_investigation_requires_accepted_outcome():
+    result, events = _result_and_events("concluded")
+
+    result["terminal_outcome_accepted"] = False
+
+    assert _grade(result, events).status == "fail"
+
+
+def test_accepted_terminal_outcome_requires_model_decision():
+    result, events = _result_and_events()
+
+    result["decision"] = None
+
+    assert _grade(result, events).status == "fail"

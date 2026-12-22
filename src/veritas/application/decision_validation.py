@@ -17,6 +17,7 @@ from veritas.domain.decision import (
     ConcludeAction,
     InvestigationDecision,
     ObserveAction,
+    StopAction,
 )
 from veritas.domain.feedback import ValidationFeedback
 from veritas.domain.investigation import InvestigationState
@@ -69,6 +70,12 @@ class DecisionValidator:
                 action,
             )
 
+        elif isinstance(action, StopAction):
+            self._validate_stop(
+                candidate,
+                action,
+            )
+
         return candidate
 
     @staticmethod
@@ -110,5 +117,25 @@ class DecisionValidator:
                         ),
                         evidence_id=record.evidence_id,
                         evidence_status=record.status,
+                    )
+                )
+
+    @staticmethod
+    def _validate_stop(
+        state: InvestigationState,
+        action: StopAction,
+    ) -> None:
+        """Validate evidence referenced by an investigation stop."""
+
+        evidence_ids = {record.evidence_id for record in state.evidence}
+
+        for reference in action.evidence_refs:
+            if reference not in evidence_ids:
+                raise DecisionValidationError(
+                    ValidationFeedback(
+                        code="unknown_evidence",
+                        location="action.evidence_refs",
+                        message=("Stop actions must reference recorded evidence."),
+                        evidence_id=reference,
                     )
                 )

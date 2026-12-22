@@ -20,7 +20,7 @@ from veritas.evaluation.contracts import EvaluationCase
 from veritas.evaluation.results import EVALUATION_DIMENSIONS
 from veritas.evaluation.runner import EvaluationTrial
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def _utc_now() -> str:
@@ -80,6 +80,24 @@ def serialise_trial(
     decision = result["decision"]
     feedback = result["feedback"]
 
+    terminal_outcome_accepted = result["terminal_outcome_accepted"]
+
+    retained_proposal = (
+        decision.model_dump(mode="json") if decision is not None else None
+    )
+
+    accepted_outcome = None
+
+    if terminal_outcome_accepted:
+        if decision is None or decision.action.kind not in (
+            "conclude",
+            "stop",
+            "request_capability",
+        ):
+            raise ValueError("Invalid accepted terminal outcome")
+
+        accepted_outcome = decision.action.model_dump(mode="json")
+
     return {
         "schema_version": SCHEMA_VERSION,
         "trial_id": trial.trial_id,
@@ -98,9 +116,9 @@ def serialise_trial(
                 event.kind == "decision_rejected" for event in trial.events
             ),
         },
-        "final_decision": (
-            decision.model_dump(mode="json") if decision is not None else None
-        ),
+        "retained_proposal": retained_proposal,
+        "accepted_outcome": accepted_outcome,
+        "terminal_outcome_accepted": terminal_outcome_accepted,
         "final_feedback": (asdict(feedback) if feedback is not None else None),
         "assessment": result["assessment"],
         "stop_reason": result["stop_reason"],

@@ -108,7 +108,7 @@ def build_uncertainty_context(
             "evidence": [
                 {
                     "evidence_id": record.evidence_id,
-                    "capabilitty": record.capability,
+                    "capability": record.capability,
                     "target": record.target,
                     "status": record.status,
                     "content": record.content,

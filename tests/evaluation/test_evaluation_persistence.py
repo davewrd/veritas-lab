@@ -46,7 +46,7 @@ def test_store_creates_versioned_manifest(tmp_path):
 
     manifest = json.loads((store.directory / "campaign.json").read_text())
 
-    assert manifest["schema_version"] == 2
+    assert manifest["schema_version"] == 3
     assert manifest["judge_configuration"] is None
     assert manifest["campaign_id"] == "example-campaign"
     assert manifest["status"] == "running"
@@ -167,7 +167,7 @@ def test_store_persists_trial_evaluation_results(tmp_path):
 
     payload = json.loads(path.read_text())
 
-    assert payload["schema_version"] == 2
+    assert payload["schema_version"] == 3
     assert payload["trial_id"] == trial.trial_id
     assert payload["campaign_id"] == store.campaign_id
 

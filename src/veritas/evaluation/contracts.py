@@ -41,7 +41,7 @@ class EvidenceMeasurement:
     target: str
     status: EvidenceStatus = "observed"
 
-    def __post__init(self) -> None:
+    def __post_init__(self) -> None:
         if not self.capability.strip():
             raise ValueError("Measurement capability is required")
 

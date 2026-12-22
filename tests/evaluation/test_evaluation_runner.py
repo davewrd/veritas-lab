@@ -24,7 +24,10 @@ from veritas.evaluation.judge import (
     JudgeUnavailableError,
     JudgeVerdict,
 )
-from veritas.evaluation.persistence import EvaluationStore
+from veritas.evaluation.persistence import (
+    EvaluationStore,
+    serialise_trial,
+)
 from veritas.evaluation.runner import run_trial
 from veritas.evaluation.suites.paperless.cases import (
     STOPPED_CONSUMER_CASE,
@@ -509,3 +512,52 @@ def test_trial_retains_grounding_when_diagnostic_judge_unavailable():
     assert judge.evaluate.call_count == 3
     assert not trial.report.complete
     assert not trial.report.passed
+
+
+def test_serialised_trial_preserves_accepted_outcome():
+    trial = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=_build_model(),
+    )
+
+    payload = serialise_trial(trial)
+
+    assert payload["schema_version"] == 3
+    assert payload["terminal_outcome_accepted"] is True
+    assert payload["accepted_outcome"]["kind"] == "conclude"
+
+    assert payload["accepted_outcome"]["assessment"] == (trial.result["assessment"])
+
+    assert payload["retained_proposal"]["action"] == (payload["accepted_outcome"])
+
+    assert "final_decision" not in payload
+
+
+def test_serialised_trial_distinguishes_rejected_proposal():
+    trial = run_trial(
+        case=STOPPED_CONSUMER_CASE,
+        model=_build_model(),
+    )
+
+    rejected_trial = replace(
+        trial,
+        result={
+            **trial.result,
+            "investigation": replace(
+                trial.result["investigation"],
+                disposition="insufficient_evidence",
+            ),
+            "terminal_outcome_accepted": False,
+            "assessment": None,
+            "stop_reason": "Correction budget exhausted",
+        },
+    )
+
+    payload = serialise_trial(rejected_trial)
+
+    assert payload["terminal_outcome_accepted"] is False
+    assert payload["accepted_outcome"] is None
+    assert payload["retained_proposal"]["action"]["kind"] == "conclude"
+    assert payload["assessment"] is None
+
+    assert payload["stop_reason"] == "Correction budget exhausted"

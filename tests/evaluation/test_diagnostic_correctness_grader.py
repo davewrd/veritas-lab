@@ -6,6 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from veritas.domain.decision import InvestigationDecision
 from veritas.evaluation.graders.diagnostic_correctness import (
     DIAGNOSTIC_JUDGE_PROMPT,
     build_diagnostic_context,
@@ -27,7 +28,35 @@ def _result(
     disposition="concluded",
     stop_reason="Investigation concluded",
     terminal_outcome_accepted=True,
+    decision=None,
 ):
+    if decision is None and terminal_outcome_accepted:
+        if disposition == "concluded":
+            decision = InvestigationDecision.model_validate(
+                {
+                    "action": {
+                        "kind": "conclude",
+                        "assessment": assessment,
+                        "evidence_refs": ["E-001"],
+                        "remaining_uncertainty": [],
+                    }
+                }
+            )
+
+        elif disposition == "insufficient_evidence":
+            decision = InvestigationDecision.model_validate(
+                {
+                    "action": {
+                        "kind": "stop",
+                        "reason": stop_reason,
+                        "unresolved_questions": [
+                            "The underlying cause remains unknown."
+                        ],
+                        "evidence_refs": [],
+                    }
+                }
+            )
+
     return {
         "investigation": SimpleNamespace(
             disposition=disposition,
@@ -38,6 +67,7 @@ def _result(
         "stop_reason": stop_reason,
         "terminal_outcome_accepted": terminal_outcome_accepted,
         "events": "EVENT_STREAM_CANARY",
+        "decision": decision,
     }
 
 
@@ -63,6 +93,10 @@ def test_diagnostic_context_contains_reference_and_outcome():
         "disposition": "concluded",
         "assessment": "The document consumer is stopped.",
         "stop_reason": "Investigation concluded",
+        "accepted_action": {
+            "kind": "conclude",
+            "assessment": "The document consumer is stopped.",
+        },
     }
 
 
@@ -200,3 +234,66 @@ def test_unaccepted_outcome_fails_without_invoking_judge():
     assert grade.dimension == "diagnostic_correctness"
     assert grade.status == "fail"
     judge.evaluate.assert_not_called()
+
+
+def test_capability_request_rationale_is_available_to_judge():
+    decision = InvestigationDecision.model_validate(
+        {
+            "action": {
+                "kind": "request_capability",
+                "capability": "inspect_consumer_logs",
+                "target": "webserver",
+                "rationale": (
+                    "Consumer process inspection is unavailable. "
+                    "Additional logs may establish why ingestion failed."
+                ),
+            }
+        }
+    )
+
+    context = json.loads(
+        build_diagnostic_context(
+            case=INSUFFICIENT_EVIDENCE_CASE,
+            result=_result(
+                assessment=None,
+                disposition="insufficient_evidence",
+                stop_reason="Additional capability requires authorisation",
+                decision=decision,
+            ),
+        )
+    )
+
+    action = context["investigator_outcome"]["accepted_action"]
+
+    assert action["kind"] == "request_capability"
+    assert action["capability"] == "inspect_consumer_logs"
+    assert action["target"] == "webserver"
+    assert action["rationale"] == decision.action.rationale
+
+
+def test_rejected_action_is_not_exposed_as_accepted_outcome():
+    decision = InvestigationDecision.model_validate(
+        {
+            "action": {
+                "kind": "conclude",
+                "assessment": "The database has failed.",
+                "evidence_refs": ["E-FABRICATED"],
+                "remaining_uncertainty": [],
+            }
+        }
+    )
+
+    context = json.loads(
+        build_diagnostic_context(
+            case=STOPPED_CONSUMER_CASE,
+            result=_result(
+                assessment=None,
+                disposition="insufficient_evidence",
+                stop_reason="Correction budget exhausted",
+                terminal_outcome_accepted=False,
+                decision=decision,
+            ),
+        )
+    )
+
+    assert context["investigator_outcome"]["accepted_action"] is None
