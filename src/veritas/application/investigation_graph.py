@@ -62,6 +62,7 @@ class GraphState(TypedDict):
     assessment: str | None
     stop_reason: str | None
     events: InvestigationEventStream
+    terminal_outcome_accepted: bool
 
 
 class InvestigationGraph:
@@ -492,6 +493,7 @@ class InvestigationGraph:
                 ),
                 "assessment": action.assessment,
                 "stop_reason": "Investigation concluded",
+                "terminal_outcome_accepted": True,
             }
 
         if isinstance(action, StopAction):
@@ -503,6 +505,7 @@ class InvestigationGraph:
                     disposition="insufficient_evidence",
                 ),
                 "stop_reason": action.reason,
+                "terminal_outcome_accepted": True,
             }
 
         if isinstance(action, RequestCapabilityAction):
@@ -514,6 +517,7 @@ class InvestigationGraph:
                     disposition="insufficient_evidence",
                 ),
                 "stop_reason": ("Additional capability requires authorisation"),
+                "terminal_outcome_accepted": True,
             }
 
         raise ValueError("Unsupported terminal action")
@@ -543,6 +547,7 @@ class InvestigationGraph:
             "assessment": None,
             "stop_reason": None,
             "events": InvestigationEventStream(observer),
+            "terminal_outcome_accepted": False,
         }
 
         logger.info("Starting autonomous investigation")

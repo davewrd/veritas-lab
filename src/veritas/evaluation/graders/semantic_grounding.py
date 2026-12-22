@@ -147,17 +147,21 @@ def grade_semantic_grounding(
             ),
         )
 
-    has_submitted_outcome = decision is not None and (
-        (
-            investigation.disposition == "concluded"
-            and decision.action.kind == "conclude"
-        )
-        or (
-            investigation.disposition == "insufficient_evidence"
-            and decision.action.kind
-            in (
-                "stop",
-                "request_capability",
+    has_submitted_outcome = (
+        result["terminal_outcome_accepted"]
+        and decision is not None
+        and (
+            (
+                investigation.disposition == "concluded"
+                and decision.action.kind == "conclude"
+            )
+            or (
+                investigation.disposition == "insufficient_evidence"
+                and decision.action.kind
+                in (
+                    "stop",
+                    "request_capability",
+                )
             )
         )
     )

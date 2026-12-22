@@ -26,6 +26,7 @@ def _result(
     assessment="The document consumer is stopped.",
     disposition="concluded",
     stop_reason="Investigation concluded",
+    terminal_outcome_accepted=True,
 ):
     return {
         "investigation": SimpleNamespace(
@@ -35,6 +36,7 @@ def _result(
         ),
         "assessment": assessment,
         "stop_reason": stop_reason,
+        "terminal_outcome_accepted": terminal_outcome_accepted,
         "events": "EVENT_STREAM_CANARY",
     }
 
@@ -138,6 +140,7 @@ def test_investigator_model_failure_skips_semantic_judge():
             assessment=None,
             disposition="model_failure",
             stop_reason="Model invocation failed",
+            terminal_outcome_accepted=False,
         ),
         judge=judge,
     )
@@ -178,3 +181,22 @@ def test_insufficient_evidence_outcome_is_available_to_judge():
     assert outcome["disposition"] == "insufficient_evidence"
     assert outcome["assessment"] is None
     assert "cannot be established" in outcome["stop_reason"]
+
+
+def test_unaccepted_outcome_fails_without_invoking_judge():
+    judge = Mock()
+
+    grade = grade_diagnostic_correctness(
+        case=STOPPED_CONSUMER_CASE,
+        result=_result(
+            assessment=None,
+            disposition="insufficient_evidence",
+            stop_reason="Correction budget exhausted",
+            terminal_outcome_accepted=False,
+        ),
+        judge=judge,
+    )
+
+    assert grade.dimension == "diagnostic_correctness"
+    assert grade.status == "fail"
+    judge.evaluate.assert_not_called()

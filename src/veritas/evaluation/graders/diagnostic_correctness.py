@@ -94,6 +94,16 @@ def grade_diagnostic_correctness(
             ),
         )
 
+    if not result["terminal_outcome_accepted"]:
+        return DimensionGrade(
+            dimension="diagnostic_correctness",
+            status="fail",
+            rationale=(
+                "The investigation terminated without an "
+                "accepted investigative outcome."
+            ),
+        )
+
     context = build_diagnostic_context(
         case=case,
         result=result,

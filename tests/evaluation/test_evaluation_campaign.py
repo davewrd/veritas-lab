@@ -180,10 +180,15 @@ def test_campaign_evaluates_each_trial_with_injected_judge():
     )
 
     assert campaign.total_trials == 3
-    assert judge.evaluate.call_count == 6
+    assert judge.evaluate.call_count == 9
 
     assert all(
         trial.report.get_grade("diagnostic_correctness").status == "pass"
+        for trial in campaign.trials
+    )
+
+    assert all(
+        trial.report.get_grade("uncertainty_calibration").status == "pass"
         for trial in campaign.trials
     )
 

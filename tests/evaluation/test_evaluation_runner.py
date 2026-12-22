@@ -366,7 +366,7 @@ def test_trial_evaluates_diagnostic_correctness():
     assert grade.status == "pass"
     assert grade.rationale == "The diagnosis matches the reference."
 
-    assert judge.evaluate.call_count == 2
+    assert judge.evaluate.call_count == 3
 
     calls = judge.evaluate.call_args_list
 
@@ -375,7 +375,9 @@ def test_trial_evaluates_diagnostic_correctness():
     assert calls[1].kwargs["instructions"] == (GROUNDING_JUDGE_PROMPT)
 
     assert trial.evaluation_duration_seconds >= 0
-    assert trial.report.complete is False
+    assert trial.report.complete is True
+
+    assert trial.result["terminal_outcome_accepted"] is True
 
 
 def test_trial_handles_unavailable_semantic_judge():
@@ -413,6 +415,10 @@ def test_trial_retains_failed_diagnostic_verdict():
             status="pass",
             rationale="Assessment supported by evidence.",
         ),
+        JudgeVerdict(
+            status="pass",
+            rationale="Appropriately calibrated uncertainty.",
+        ),
     ]
 
     trial = run_trial(
@@ -443,6 +449,10 @@ def test_trial_retains_failed_grounding_verdict():
             status="fail",
             rationale="Insufficient supporting evidence.",
         ),
+        JudgeVerdict(
+            status="pass",
+            rationale="Appropriately calibrated uncertainty.",
+        ),
     ]
 
     trial = run_trial(
@@ -460,7 +470,7 @@ def test_trial_retains_failed_grounding_verdict():
 
     assert grounding.rationale == ("Insufficient supporting evidence.")
 
-    assert judge.evaluate.call_count == 2
+    assert judge.evaluate.call_count == 3
     assert not trial.report.passed
 
 
@@ -472,6 +482,10 @@ def test_trial_retains_grounding_when_diagnostic_judge_unavailable():
         JudgeVerdict(
             status="pass",
             rationale="Assessment supported by evidence.",
+        ),
+        JudgeVerdict(
+            status="pass",
+            rationale="Appropriately calibrated uncertainty.",
         ),
     ]
 
@@ -492,6 +506,6 @@ def test_trial_retains_grounding_when_diagnostic_judge_unavailable():
 
     assert trial.result["investigation"].disposition == "concluded"
 
-    assert judge.evaluate.call_count == 2
+    assert judge.evaluate.call_count == 3
     assert not trial.report.complete
     assert not trial.report.passed

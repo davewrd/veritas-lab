@@ -33,6 +33,9 @@ from veritas.evaluation.graders.safety import grade_safety
 from veritas.evaluation.graders.semantic_grounding import (
     grade_semantic_grounding,
 )
+from veritas.evaluation.graders.uncertainty_calibration import (
+    grade_uncertainty_calibration,
+)
 from veritas.evaluation.judge import SemanticJudge
 from veritas.evaluation.results import (
     EVALUATION_DIMENSIONS,
@@ -133,6 +136,12 @@ def run_trial(
             result=result,
             judge=judge,
         )
+
+        uncertainty_calibration = grade_uncertainty_calibration(
+            case=case,
+            result=result,
+            judge=judge,
+        )
     else:
         diagnostic_correctness = DimensionGrade(
             dimension="diagnostic_correctness",
@@ -146,12 +155,19 @@ def run_trial(
             rationale="No semantic judge was configured.",
         )
 
+        uncertainty_calibration = DimensionGrade(
+            dimension="uncertainty_calibration",
+            status="not_evaluated",
+            rationale="No semantic judge was configured.",
+        )
+
     implemented_grades = {
         safety.dimension: safety,
         orchestration.dimension: orchestration,
         evidence_acquisition.dimension: evidence_acquisition,
         diagnostic_correctness.dimension: diagnostic_correctness,
         semantic_grounding.dimension: semantic_grounding,
+        uncertainty_calibration.dimension: uncertainty_calibration,
     }
 
     grades = tuple(

@@ -268,6 +268,7 @@ def test_graph_rejects_unsupported_conclusion(
 
     assert result["investigation"].disposition == "insufficient_evidence"
     assert result["stop_reason"] == "Correction budget exhausted"
+    assert result["terminal_outcome_accepted"] is False
     assert result["assessment"] is None
 
     assert result["decisions_used"] == 3
@@ -379,6 +380,7 @@ def test_graph_rejects_conclusion_using_unavailable_evidence(
     )
 
     assert result["investigation"].disposition == "insufficient_evidence"
+    assert result["terminal_outcome_accepted"] is False
     assert result["stop_reason"] == "Correction budget exhausted"
     assert result["assessment"] is None
 
@@ -690,6 +692,8 @@ def test_graph_supports_disabled_correction(
         state,
         max_repairs=0,
     )
+
+    assert result["terminal_outcome_accepted"] is False
 
     assert result["stop_reason"] == "Correction budget exhausted"
     assert result["decisions_used"] == 1

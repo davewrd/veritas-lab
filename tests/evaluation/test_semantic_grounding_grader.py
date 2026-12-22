@@ -69,6 +69,7 @@ def _result(
         "decision": SimpleNamespace(action=action),
         "assessment": assessment,
         "stop_reason": "Investigation concluded",
+        "terminal_outcome_accepted": True,
     }
 
 
