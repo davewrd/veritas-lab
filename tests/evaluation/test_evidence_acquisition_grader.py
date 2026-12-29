@@ -1,5 +1,6 @@
 """Qualification of independent evidence acquisition grading."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -165,6 +166,36 @@ def test_measurement_on_wrong_resource_does_not_satisfy_requirement():
     )
 
     assert grade.status == "fail"
+
+
+@pytest.mark.parametrize(
+    ("parameters", "expected"),
+    [
+        ({}, "fail"),
+        ({"aspects": ["state"]}, "fail"),
+        ({"aspects": ["processes"]}, "pass"),
+        ({"aspects": ["processes", "state"]}, "pass"),
+        ({"aspects": ["state", "processes"]}, "pass"),
+    ],
+)
+def test_process_requirement_matches_admitted_aspects(parameters, expected):
+    requirement = EvidenceRequirement(
+        description="Measure webserver processes.",
+        alternatives=(
+            EvidenceMeasurement(
+                capability="inspect_services",
+                target="webserver",
+                required_parameters={"aspects": ["processes"]},
+            ),
+        ),
+    )
+    evidence = replace(_evidence("inspect_services"), parameters=parameters)
+
+    grade = grade_evidence_acquisition(
+        investigation=_investigation(evidence), requirements=(requirement,)
+    )
+
+    assert grade.status == expected
 
 
 def test_measurement_order_does_not_affect_grade():

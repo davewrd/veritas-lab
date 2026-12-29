@@ -1,4 +1,4 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 ObservationStatus = Literal[
@@ -124,6 +124,7 @@ class EvidenceRecord:
     status: ObservationStatus
     content: str
     observed_at: str
+    parameters: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.evidence_id.strip():

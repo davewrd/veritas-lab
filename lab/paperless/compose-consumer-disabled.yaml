@@ -1,0 +1,4 @@
+services:
+  webserver:
+    environment:
+      PAPERLESS_CONSUMER_DISABLE: "1"

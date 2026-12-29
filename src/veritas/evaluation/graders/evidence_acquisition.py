@@ -12,6 +12,14 @@ from veritas.evaluation.contracts import EvidenceRequirement
 from veritas.evaluation.results import DimensionGrade
 
 
+def _matches_parameter(actual: object, required: object) -> bool:
+    # A request for multiple aspects can satisfy a requirement for one aspect.
+    if isinstance(required, list):
+        return isinstance(actual, list) and all(item in actual for item in required)
+
+    return type(actual) is type(required) and actual == required
+
+
 def grade_evidence_acquisition(
     *,
     investigation: InvestigationState,
@@ -37,6 +45,11 @@ def grade_evidence_acquisition(
                 evidence.capability == measurement.capability
                 and evidence.target == measurement.target
                 and evidence.status == measurement.status
+                and all(
+                    name in evidence.parameters
+                    and _matches_parameter(evidence.parameters[name], value)
+                    for name, value in measurement.required_parameters.items()
+                )
                 for measurement in requirement.alternatives
             )
         ]

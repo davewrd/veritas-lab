@@ -70,6 +70,8 @@ class CapabilityExecutor:
             admitted.capability.descriptor.name,
         )
 
+        parameters = admitted.parameters.model_dump(mode="json")
+
         try:
             result = admitted.capability.handler(
                 admitted.environment,
@@ -104,6 +106,7 @@ class CapabilityExecutor:
             status=result.status,
             content=result.content,
             observed_at=datetime.now(UTC).isoformat(),
+            parameters=parameters,
         )
 
         updated_state = state.record_evidence(evidence)

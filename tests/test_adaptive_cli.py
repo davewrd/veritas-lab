@@ -59,7 +59,8 @@ def test_help_is_available(capsys):
     assert "investigate" in capsys.readouterr().out
 
 
-def test_investigation_dispatch():
+@pytest.mark.parametrize("environment", ["paperless-simulated", "paperless-docker"])
+def test_investigation_dispatch(environment):
     with patch(
         "veritas.investigate.run_investigation",
         return_value=0,
@@ -68,7 +69,7 @@ def test_investigation_dispatch():
             [
                 "investigate",
                 "--environment",
-                "paperless-simulated",
+                environment,
                 "--question",
                 "Investigate ingestion",
             ]
@@ -77,6 +78,6 @@ def test_investigation_dispatch():
     assert result == 0
 
     runner.assert_called_once_with(
-        environment="paperless-simulated",
+        environment=environment,
         question="Investigate ingestion",
     )

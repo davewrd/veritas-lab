@@ -32,7 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
     investigate.add_argument(
         "--environment",
         required=True,
-        choices=("paperless-simulated",),
+        choices=("paperless-simulated", "paperless-docker"),
         help="Authorised investigation environment",
     )
 

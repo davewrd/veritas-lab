@@ -1,10 +1,17 @@
 """Application entry point for adaptive investigations."""
 
+import sys
+
+from veritas.adapters.docker.collector import DockerObservationError
 from veritas.bootstrap import build_investigation_graph
 from veritas.domain.investigation import (
     InvestigationBudget,
     InvestigationRequest,
     InvestigationState,
+)
+from veritas.lab.paperless.environment import (
+    PAPERLESS_DOCKER,
+    build_paperless_docker_environment,
 )
 from veritas.models import build_model
 from veritas.presentation.autonomous import (
@@ -23,11 +30,17 @@ def run_investigation(
 ) -> int:
     """Execute an investigation within a trusted environment."""
 
-    if environment != "paperless-simulated":
+    if environment == "paperless-simulated":
+        registry = build_paperless_registry()
+        scope = build_paperless_scope()
+    elif environment == PAPERLESS_DOCKER:
+        try:
+            registry, scope = build_paperless_docker_environment()
+        except (DockerObservationError, ValueError, OSError) as error:
+            print(f"Paperless lab unavailable: {error}", file=sys.stderr)
+            return 1
+    else:
         raise ValueError(f"Unsupported environment: {environment}")
-
-    registry = build_paperless_registry()
-    scope = build_paperless_scope()
 
     state = InvestigationState(
         request=InvestigationRequest(

@@ -9,7 +9,7 @@ Evaluation expectations must never enter investigator context.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from veritas.domain.investigation import InvestigationScope
@@ -33,13 +33,14 @@ EvidenceStatus = Literal["observed", "unavailable", "error"]
 class EvidenceMeasurement:
     """An acceptable operational measurement for evaluation.
 
-    Matches the capability, resource and observation status,
-    independentlt of the order in which evidence was acquired.
+    Matches the capability, resource, status and any required parameters,
+    independently of the order in which evidence was acquired.
     """
 
     capability: str
     target: str
     status: EvidenceStatus = "observed"
+    required_parameters: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.capability.strip():

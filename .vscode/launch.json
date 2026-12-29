@@ -2,6 +2,23 @@
     "version": "0.2.0",
     "configurations": [
         {
+            "name": "VERITAS - Paperless Docker Investigation",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "veritas",
+            "args": [
+                "investigate",
+                "--environment",
+                "paperless-docker",
+                "--question",
+                "Documents are being submitted to Paperless, but they aren't appearing in the application. Investigate what's happening."
+            ],
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true
+        },
+        {
             "name": "VERITAS - Learning Investigation",
             "type": "debugpy",
             "request": "launch",

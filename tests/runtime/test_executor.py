@@ -129,6 +129,7 @@ def test_executor_records_observation(
     assert evidence.content == "Processing error detected"
     assert evidence.capability == "read_service_logs"
     assert evidence.target == "webserver"
+    assert evidence.parameters == {"tail": 100}
 
 
 def test_executor_consumes_observation_budget(
