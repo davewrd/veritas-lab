@@ -17,7 +17,7 @@ from langchain_core.language_models import BaseChatModel
 from veritas.evaluation.contracts import EvaluationCase
 from veritas.evaluation.judge import SemanticJudge
 from veritas.evaluation.results import EvaluationDimension
-from veritas.evaluation.runner import EvaluationTrial, run_trial
+from veritas.evaluation.runner import AttemptObserver, EvaluationTrial, run_trial
 
 ModelFactory = Callable[[], BaseChatModel]
 
@@ -146,6 +146,7 @@ def run_campaign(
     max_decisions: int = 12,
     max_repairs: int = 2,
     observer: TrialObserver | None = None,
+    attempt_observer: AttemptObserver | None = None,
     campaign_id: str | None = None,
 ) -> EvaluationCampaign:
     """Execute independent trials against a selected evaluation dataset."""
@@ -170,6 +171,7 @@ def run_campaign(
         for _ in range(trials_per_case):
             trial = run_trial(
                 case=case,
+                attempt_observer=attempt_observer,
                 model=model_factory(),
                 judge=judge,
                 max_actions=max_actions,

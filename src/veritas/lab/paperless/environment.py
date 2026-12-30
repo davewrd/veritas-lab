@@ -26,7 +26,7 @@ CONSUMER_SIGNATURE = re.compile(
 )
 
 
-def _count_intake_files(directory: Path) -> int:
+def count_intake_files(directory: Path) -> int:
     visited = 0
     files = 0
     directories = [directory]
@@ -81,7 +81,7 @@ def build_paperless_docker_environment() -> tuple[
             collector.verify_bind_mount(
                 binding=binding, source=intake, destination=INTAKE_MOUNT
             )
-            files = _count_intake_files(intake)
+            files = count_intake_files(intake)
         except (DockerObservationError, OSError):
             return CapabilityResult(
                 status="unavailable", content="Paperless intake could not be measured."

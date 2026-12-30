@@ -1,6 +1,7 @@
 """Qualification of durable evaluation experiment artifacts."""
 
 import json
+from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
@@ -8,11 +9,13 @@ from test_evaluation_runner import _build_model
 
 from veritas.evaluation.campaign import run_campaign
 from veritas.evaluation.judge import JudgeVerdict
+from veritas.evaluation.lifecycle import EnvironmentVerification
 from veritas.evaluation.persistence import (
     EvaluationStore,
     capture_judge_configuration,
     capture_model_configuration,
 )
+from veritas.evaluation.runner import InvalidExperimentError
 from veritas.evaluation.suites.paperless.cases import (
     STOPPED_CONSUMER_CASE,
 )
@@ -46,7 +49,7 @@ def test_store_creates_versioned_manifest(tmp_path):
 
     manifest = json.loads((store.directory / "campaign.json").read_text())
 
-    assert manifest["schema_version"] == 3
+    assert manifest["schema_version"] == 4
     assert manifest["judge_configuration"] is None
     assert manifest["campaign_id"] == "example-campaign"
     assert manifest["status"] == "running"
@@ -167,7 +170,7 @@ def test_store_persists_trial_evaluation_results(tmp_path):
 
     payload = json.loads(path.read_text())
 
-    assert payload["schema_version"] == 3
+    assert payload["schema_version"] == 4
     assert payload["trial_id"] == trial.trial_id
     assert payload["campaign_id"] == store.campaign_id
 
@@ -254,3 +257,107 @@ def test_store_persists_judge_configuration(tmp_path):
         "provider": "ollama",
         "model": "investigator-model",
     }
+
+
+def test_store_persists_experimental_verification(tmp_path):
+    store = _start_store(tmp_path)
+
+    campaign = run_campaign(
+        suite="paperless",
+        cases=(STOPPED_CONSUMER_CASE,),
+        model_factory=_build_model,
+        campaign_id=store.campaign_id,
+    )
+
+    trial = replace(
+        campaign.trials[0],
+        verification=EnvironmentVerification(
+            valid=True,
+            rationale="Consumer absence independently verified.",
+        ),
+    )
+
+    store.save_trial(trial)
+
+    path = store.trials_directory / f"{trial.trial_id}.json"
+
+    payload = json.loads(path.read_text())
+
+    assert payload["verification"] == {
+        "valid": True,
+        "rationale": "Consumer absence independently verified.",
+        "measurements": {},
+    }
+
+
+def test_campaign_persists_experimental_attempt(tmp_path):
+    store = _start_store(tmp_path)
+
+    campaign = run_campaign(
+        suite="paperless",
+        cases=(STOPPED_CONSUMER_CASE,),
+        model_factory=_build_model,
+        observer=store.save_trial,
+        attempt_observer=store.save_attempt,
+        campaign_id=store.campaign_id,
+    )
+
+    trial = campaign.trials[0]
+
+    path = store.attempts_directory / f"{trial.trial_id}.json"
+
+    payload = json.loads(path.read_text())
+
+    assert payload["trial_id"] == trial.trial_id
+    assert payload["investigation_completed"] is True
+    assert payload["error_type"] is None
+    assert payload["cleanup_error_type"] is None
+
+    manifest = json.loads((store.directory / "campaign.json").read_text())
+
+    assert manifest["attempt_ids"] == [trial.trial_id]
+    assert manifest["trial_ids"] == [trial.trial_id]
+
+
+def test_invalid_experiment_is_persisted(tmp_path):
+    store = _start_store(tmp_path)
+
+    lifecycle = Mock()
+
+    lifecycle.verify.return_value = EnvironmentVerification(
+        valid=False,
+        rationale="Unexpected operational conditions.",
+    )
+
+    case = replace(
+        STOPPED_CONSUMER_CASE,
+        lifecycle_factory=lambda: lifecycle,
+    )
+
+    with pytest.raises(InvalidExperimentError):
+        run_campaign(
+            suite="paperless",
+            cases=(case,),
+            model_factory=_build_model,
+            observer=store.save_trial,
+            attempt_observer=store.save_attempt,
+            campaign_id=store.campaign_id,
+        )
+
+    manifest = json.loads((store.directory / "campaign.json").read_text())
+
+    assert len(manifest["attempt_ids"]) == 1
+    assert manifest["trial_ids"] == []
+
+    attempt_id = manifest["attempt_ids"][0]
+
+    path = store.attempts_directory / f"{attempt_id}.json"
+
+    payload = json.loads(path.read_text())
+
+    assert payload["investigation_completed"] is False
+    assert payload["verification"]["valid"] is False
+    assert payload["error_type"] == "InvalidExperimentError"
+    assert payload["cleanup_error_type"] is None
+
+    lifecycle.reset.assert_called_once()

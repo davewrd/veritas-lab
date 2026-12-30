@@ -24,6 +24,7 @@ from veritas.lab.paperless.fixtures import (
 VerificationStatus = Literal[
     "passed",
     "failed",
+    "late",
     "inconclusive",
 ]
 
@@ -97,6 +98,12 @@ def verify_ingestion(
         deadline = monotonic() + timeout_seconds
 
         while True:
+            if monotonic() >= deadline:
+                return outcome(
+                    "failed",
+                    "Submitted document was not found by the polling deadline.",
+                )
+
             document_ids = client.find_document_ids(probe.marker)
 
             if len(document_ids) > 1:
@@ -112,6 +119,13 @@ def verify_ingestion(
                     document.original_filename == probe.filename
                     and document.content.strip() == probe.content.strip()
                 ):
+                    if monotonic() > deadline:
+                        return outcome(
+                            "late",
+                            "Submitted document was validated after the deadline.",
+                            document.document_id,
+                        )
+
                     return outcome(
                         "passed",
                         "Submitted document was retrieved and validated.",

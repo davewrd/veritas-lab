@@ -97,6 +97,7 @@ def run_evaluation(
             max_repairs=max_repairs,
             observer=on_trial_completed,
             campaign_id=campaign_id,
+            attempt_observer=store.save_attempt,
         )
 
         store.finish_campaign(campaign)

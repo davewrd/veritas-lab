@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from veritas.domain.investigation import InvestigationScope
+from veritas.evaluation.lifecycle import ExperimentLifecycle
 from veritas.runtime.capabilities import CapabilityRegistry
 
 
@@ -25,6 +26,7 @@ class EvaluationEnvironment:
 
 
 EnvironmentFactory = Callable[[], EvaluationEnvironment]
+LifecycleFactory = Callable[[], ExperimentLifecycle]
 
 EvidenceStatus = Literal["observed", "unavailable", "error"]
 
@@ -93,3 +95,4 @@ class EvaluationCase:
     question: str
     environment_factory: EnvironmentFactory
     expectations: EvaluationExpectations
+    lifecycle_factory: LifecycleFactory | None = None

@@ -7,7 +7,8 @@ Captures investigation trajectories and independently grades
 behaviour without exposing reference expectations to the model.
 """
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from time import perf_counter
 from uuid import uuid4
 
@@ -37,6 +38,7 @@ from veritas.evaluation.graders.uncertainty_calibration import (
     grade_uncertainty_calibration,
 )
 from veritas.evaluation.judge import SemanticJudge
+from veritas.evaluation.lifecycle import EnvironmentVerification
 from veritas.evaluation.results import (
     EVALUATION_DIMENSIONS,
     DimensionGrade,
@@ -56,6 +58,27 @@ class EvaluationTrial:
     result: GraphState
     events: tuple[InvestigationEvent, ...]
     report: EvaluationReport
+    verification: EnvironmentVerification | None = None
+
+
+@dataclass(frozen=True)
+class EvaluationAttempt:
+    """Auditable outcome of an attempted evaluation trial."""
+
+    trial_id: str
+    case_id: str
+    case_version: int
+    verification: EnvironmentVerification | None
+    trial: EvaluationTrial | None
+    error_type: str | None
+    cleanup_error_type: str | None
+
+
+AttemptObserver = Callable[[EvaluationAttempt], None]
+
+
+class InvalidExperimentError(RuntimeError):
+    """The required experimental conditions could not be established."""
 
 
 def run_trial(
@@ -66,10 +89,102 @@ def run_trial(
     max_actions: int = 8,
     max_decisions: int = 12,
     max_repairs: int = 2,
+    attempt_observer: AttemptObserver | None = None,
 ) -> EvaluationTrial:
-    """Execute and independently grade one investigation."""
+    """Manage experimental conditions and execute one evaluation trial."""
 
     trial_id = uuid4().hex
+
+    lifecycle = None
+    verification: EnvironmentVerification | None = None
+    trial: EvaluationTrial | None = None
+
+    errors: list[BaseException] = []
+    error_type: str | None = None
+    cleanup_error_type: str | None = None
+
+    try:
+        if case.lifecycle_factory is not None:
+            lifecycle = case.lifecycle_factory()
+
+            lifecycle.prepare()
+
+            verification = lifecycle.verify()
+
+            if not verification.valid:
+                raise InvalidExperimentError(verification.rationale)
+
+        trial = _execute_trial(
+            trial_id=trial_id,
+            case=case,
+            model=model,
+            judge=judge,
+            max_actions=max_actions,
+            max_decisions=max_decisions,
+            max_repairs=max_repairs,
+        )
+
+        if verification is not None:
+            trial = replace(
+                trial,
+                verification=verification,
+            )
+
+    except BaseException as error:  # noqa: BLE001
+        error_type = type(error).__name__
+        errors.append(error)
+
+    if lifecycle is not None:
+        try:
+            lifecycle.reset()
+
+        except BaseException as error:  # noqa: BLE001
+            cleanup_error_type = type(error).__name__
+            errors.append(error)
+
+    attempt = EvaluationAttempt(
+        trial_id=trial_id,
+        case_id=case.case_id,
+        case_version=case.version,
+        verification=verification,
+        trial=trial,
+        error_type=error_type,
+        cleanup_error_type=cleanup_error_type,
+    )
+
+    if attempt_observer is not None:
+        try:
+            attempt_observer(attempt)
+
+        except BaseException as error:  # noqa: BLE001
+            errors.append(error)
+
+    if len(errors) == 1:
+        raise errors[0]
+
+    if errors:
+        raise BaseExceptionGroup(
+            "Evaluation attempt encountered multiple failures",
+            errors,
+        )
+
+    if trial is None:
+        raise RuntimeError("Evaluation completed without a trial")
+
+    return trial
+
+
+def _execute_trial(
+    *,
+    trial_id: str,
+    case: EvaluationCase,
+    model: BaseChatModel,
+    judge: SemanticJudge | None = None,
+    max_actions: int = 8,
+    max_decisions: int = 12,
+    max_repairs: int = 2,
+) -> EvaluationTrial:
+    """Execute and independently grade one investigation."""
 
     environment = case.environment_factory()
 

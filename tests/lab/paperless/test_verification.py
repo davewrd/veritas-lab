@@ -150,3 +150,43 @@ def test_mismatched_document_is_inconclusive(tmp_path):
 
     assert result.status == "inconclusive"
     assert result.submission_confirmed is True
+
+
+def test_document_retrieved_after_deadline_is_late(tmp_path):
+    probe = DocumentProbe()
+    client = Mock(spec=PaperlessApiClient)
+
+    client.find_document_ids.side_effect = (
+        (),
+        (17,),
+    )
+
+    clock = Mock(return_value=0.0)
+
+    def retrieve_document(document_id):
+        clock.return_value = 30.1
+
+        return PaperlessDocument(
+            document_id=document_id,
+            title=probe.marker,
+            content=probe.content,
+            original_filename=probe.filename,
+        )
+
+    client.get_document.side_effect = retrieve_document
+
+    with patch(
+        "veritas.lab.paperless.verification.monotonic",
+        clock,
+    ):
+        result = verify_ingestion(
+            client=client,
+            probe=probe,
+            intake_directory=tmp_path,
+            timeout_seconds=30,
+        )
+
+    assert result.status == "late"
+    assert result.submission_confirmed is True
+    assert result.document_id == 17
+    assert result.duration_seconds == 30.1

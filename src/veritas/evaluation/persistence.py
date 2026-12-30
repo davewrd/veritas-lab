@@ -18,9 +18,9 @@ from uuid import uuid4
 from veritas.evaluation.campaign import EvaluationCampaign
 from veritas.evaluation.contracts import EvaluationCase
 from veritas.evaluation.results import EVALUATION_DIMENSIONS
-from veritas.evaluation.runner import EvaluationTrial
+from veritas.evaluation.runner import EvaluationAttempt, EvaluationTrial
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def _utc_now() -> str:
@@ -106,6 +106,9 @@ def serialise_trial(
         "recorded_at": _utc_now(),
         "duration_seconds": trial.duration_seconds,
         "evaluation_duration_seconds": trial.evaluation_duration_seconds,
+        "verification": (
+            asdict(trial.verification) if trial.verification is not None else None
+        ),
         "investigation": asdict(result["investigation"]),
         "execution": {
             "decisions_used": result["decisions_used"],
@@ -168,6 +171,7 @@ class EvaluationStore:
         self.campaign_id = campaign_id
         self.directory = root / campaign_id
         self.trials_directory = self.directory / "trials"
+        self.attempts_directory = self.directory / "attempts"
 
         self.directory.mkdir(
             parents=True,
@@ -175,6 +179,7 @@ class EvaluationStore:
         )
 
         self.trials_directory.mkdir()
+        self.attempts_directory.mkdir()
 
         self._manifest: dict | None = None
 
@@ -217,7 +222,47 @@ class EvaluationStore:
                 for case in cases
             ],
             "trial_ids": [],
+            "attempt_ids": [],
         }
+
+        self._persist_manifest()
+
+    def save_attempt(
+        self,
+        attempt: EvaluationAttempt,
+    ) -> None:
+        """Persist an experimental attempt independently of qualification."""
+
+        manifest = self._require_manifest()
+
+        path = self.attempts_directory / f"{attempt.trial_id}.json"
+
+        if path.exists():
+            raise ValueError(f"Attempt already persisted: {attempt.trial_id}")
+
+        payload = {
+            "schema_version": SCHEMA_VERSION,
+            "campaign_id": self.campaign_id,
+            "trial_id": attempt.trial_id,
+            "case_id": attempt.case_id,
+            "case_version": attempt.case_version,
+            "recorded_at": _utc_now(),
+            "verification": (
+                asdict(attempt.verification)
+                if attempt.verification is not None
+                else None
+            ),
+            "investigation_completed": attempt.trial is not None,
+            "error_type": attempt.error_type,
+            "cleanup_error_type": attempt.cleanup_error_type,
+        }
+
+        if attempt.trial is not None and attempt.cleanup_error_type is not None:
+            payload["interrupted_trial"] = serialise_trial(attempt.trial)
+
+        _write_json(path, payload)
+
+        manifest["attempt_ids"].append(attempt.trial_id)
 
         self._persist_manifest()
 

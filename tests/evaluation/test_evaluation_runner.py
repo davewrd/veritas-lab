@@ -522,7 +522,7 @@ def test_serialised_trial_preserves_accepted_outcome():
 
     payload = serialise_trial(trial)
 
-    assert payload["schema_version"] == 3
+    assert payload["schema_version"] == 4
     assert payload["terminal_outcome_accepted"] is True
     assert payload["accepted_outcome"]["kind"] == "conclude"
 
