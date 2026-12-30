@@ -121,8 +121,17 @@ class PaperlessExperimentLifecycle:
 
         result = self._verify()
 
+        identities = {}
+
+        if self._initial_snapshot is not None:
+            identities = {
+                "webserver": self._initial_snapshot.webserver_container_id,
+                "broker": self._initial_snapshot.broker_container_id,
+            }
+
         return replace(
             result,
+            resource_identities=identities,
             measurements={
                 "scenario": self._config.scenario,
                 "timeout_seconds": self._config.timeout_seconds,
@@ -166,7 +175,6 @@ class PaperlessExperimentLifecycle:
         token = self._config.token_path.read_text(encoding="utf-8").strip()
 
         client = PaperlessApiClient(token=token)
-
         self._verification = verify_ingestion(
             client=client,
             probe=self._probe,
@@ -179,6 +187,11 @@ class PaperlessExperimentLifecycle:
             collector=self._collector,
             intake_directory=self._config.intake_directory,
         )
+
+        if not self._same_environment(self._final_snapshot):
+            return EnvironmentVerification(
+                valid=False, rationale="Container identity changed during verification"
+            )
 
         final = self._validate_infrastructure(self._final_snapshot)
 
@@ -242,6 +255,55 @@ class PaperlessExperimentLifecycle:
             ),
         )
 
+    def verify_after(
+        self,
+        verification: EnvironmentVerification,
+    ) -> EnvironmentVerification:
+        """Detect operational drift during the investigation."""
+
+        if self._verification is None:
+            raise RuntimeError("Functional verification is unavailable")
+
+        snapshot = capture_operational_snapshot(
+            collector=self._collector,
+            intake_directory=self._config.intake_directory,
+        )
+
+        measurements = {
+            **verification.measurements,
+            "post_investigation_snapshot": asdict(snapshot),
+        }
+
+        if not self._same_environment(snapshot):
+            return replace(
+                verification,
+                valid=False,
+                rationale="Container identity changed during investigation.",
+                measurements=measurements,
+            )
+
+        infrastructure = self._validate_infrastructure(snapshot)
+
+        if not infrastructure.valid:
+            return replace(
+                verification,
+                valid=False,
+                rationale=infrastructure.rationale,
+                measurements=measurements,
+            )
+
+        assessment = self._assess_verification(
+            self._verification,
+            snapshot,
+        )
+
+        return replace(
+            verification,
+            valid=assessment.valid,
+            rationale=assessment.rationale,
+            measurements=measurements,
+        )
+
     def reset(self) -> None:
         """Remove any pending synthetic document owned by this trial."""
 
@@ -257,3 +319,19 @@ class PaperlessExperimentLifecycle:
         self._verification = None
         self._initial_snapshot = None
         self._final_snapshot = None
+
+    def _same_environment(
+        self,
+        snapshot: PaperlessOperationalSnapshot,
+    ) -> bool:
+        """Confirm that the original container identities are unchanghed."""
+
+        if self._initial_snapshot is None:
+            raise RuntimeError("Initial snapshot is unavailable")
+
+        return (
+            snapshot.webserver_container_id
+            == self._initial_snapshot.webserver_container_id
+            and snapshot.broker_container_id
+            == self._initial_snapshot.broker_container_id
+        )

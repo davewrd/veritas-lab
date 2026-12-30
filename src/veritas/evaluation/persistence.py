@@ -257,7 +257,9 @@ class EvaluationStore:
             "cleanup_error_type": attempt.cleanup_error_type,
         }
 
-        if attempt.trial is not None and attempt.cleanup_error_type is not None:
+        if attempt.trial is not None and (
+            attempt.error_type is not None or attempt.cleanup_error_type is not None
+        ):
             payload["interrupted_trial"] = serialise_trial(attempt.trial)
 
         _write_json(path, payload)

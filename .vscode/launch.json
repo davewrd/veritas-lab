@@ -39,6 +39,25 @@
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "justMyCode": true
+        },
+        {
+            "name": "VERITAS - Operational AI Evaluation",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "veritas",
+            "args": [
+                "evaluate",
+                "--suite",
+                "paperless-docker",
+                "--case",
+                "paperless-docker-healthy",
+                "--trials",
+                "1"
+            ],
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true
         }
     ]
 }

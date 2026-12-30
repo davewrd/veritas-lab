@@ -43,16 +43,26 @@ def count_intake_files(directory: Path) -> int:
     return files
 
 
-def build_paperless_docker_environment() -> tuple[
-    CapabilityRegistry, InvestigationScope
-]:
-    """Bind the configured local Compose lab before the model receives context."""
+def build_docker_collector() -> DockerCollector:
+    """Construct a collector for authorised local Docker socket."""
 
     socket_path = Path.home() / ".docker/run/docker.sock"
+
     if not socket_path.is_socket():
         socket_path = Path("/var/run/docker.sock")
 
-    collector = DockerCollector(socket_path=socket_path)
+    return DockerCollector(socket_path=socket_path)
+
+
+def bind_paperless_docker_environment() -> tuple[
+    CapabilityRegistry,
+    InvestigationScope,
+    dict[str, str],
+]:
+    """Bind the configured local Compose lab before the model receives context."""
+
+    collector = build_docker_collector()
+
     bindings = {}
     for service in SERVICES:
         binding = collector.bind_service(project=PROJECT, service=service)
@@ -120,4 +130,20 @@ def build_paperless_docker_environment() -> tuple[
         ),
         allowed_resources=SERVICES,
     )
+
+    identities = {
+        service: binding.container_id for service, binding in bindings.items()
+    }
+
+    return registry, scope, identities
+
+
+def build_paperless_docker_environment() -> tuple[
+    CapabilityRegistry,
+    InvestigationScope,
+]:
+    """Build the standard interactive investigation environment."""
+
+    registry, scope, _ = bind_paperless_docker_environment()
+
     return registry, scope

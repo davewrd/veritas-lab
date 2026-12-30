@@ -50,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument(
         "--suite",
         required=True,
-        choices=("paperless",),
+        choices=("paperless", "paperless-docker"),
         help="Evaluation dataset",
     )
 

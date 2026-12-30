@@ -23,6 +23,8 @@ from veritas.lab.paperless.environment import (
 class PaperlessOperationalSnapshot:
     """Observed operational conditions of the Paperless laboratory."""
 
+    webserver_container_id: str
+    broker_container_id: str
     webserver_status: str
     webserver_health: str | None
     broker_status: str
@@ -72,6 +74,8 @@ def capture_operational_snapshot(
     )
 
     return PaperlessOperationalSnapshot(
+        webserver_container_id=webserver.container_id,
+        broker_container_id=broker.container_id,
         webserver_status=webserver_observation["state"]["status"],
         webserver_health=webserver_observation["state"]["health"],
         broker_status=broker_observation["state"]["status"],

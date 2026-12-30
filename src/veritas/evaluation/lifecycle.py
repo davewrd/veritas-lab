@@ -15,6 +15,7 @@ class EnvironmentVerification:
     valid: bool
     rationale: str
     measurements: dict[str, object] = field(default_factory=dict)
+    resource_identities: dict[str, str] = field(default_factory=dict)
 
 
 class ExperimentLifecycle(Protocol):
@@ -30,4 +31,11 @@ class ExperimentLifecycle(Protocol):
 
     def reset(self) -> None:
         """Restore the environment for subsequent experiments."""
+        ...
+
+    def verify_after(
+        self,
+        verification: EnvironmentVerification,
+    ) -> EnvironmentVerification:
+        """Confirm experimental conditions remain valid after investigation."""
         ...

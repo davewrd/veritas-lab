@@ -23,6 +23,7 @@ class EvaluationEnvironment:
 
     scope: InvestigationScope
     registry: CapabilityRegistry
+    resource_identities: dict[str, str] = field(default_factory=dict)
 
 
 EnvironmentFactory = Callable[[], EvaluationEnvironment]

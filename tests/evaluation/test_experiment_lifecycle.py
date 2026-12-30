@@ -38,6 +38,13 @@ class RecordingLifecycle:
     def reset(self) -> None:
         self.operations.append("reset")
 
+    def verify_after(
+        self,
+        verification: EnvironmentVerification,
+    ) -> EnvironmentVerification:
+        self.operations.append("verify_after")
+        return verification
+
 
 def test_valid_experiment_executes_investigation(monkeypatch):
     lifecycle = RecordingLifecycle()
@@ -64,6 +71,7 @@ def test_valid_experiment_executes_investigation(monkeypatch):
     assert lifecycle.operations == [
         "prepare",
         "verify",
+        "verify_after",
         "reset",
     ]
 
@@ -154,7 +162,7 @@ def test_each_trial_receives_fresh_lifecycle(monkeypatch):
     assert lifecycles[0] is not lifecycles[1]
 
     assert all(
-        lifecycle.operations == ["prepare", "verify", "reset"]
+        lifecycle.operations == ["prepare", "verify", "verify_after", "reset"]
         for lifecycle in lifecycles
     )
 
@@ -250,3 +258,89 @@ def test_invalid_experiment_is_recorded():
     assert attempt.verification.valid is False
     assert attempt.error_type == "InvalidExperimentError"
     assert attempt.cleanup_error_type is None
+
+
+def test_resource_identity_mismatch_prevents_investigation(
+    monkeypatch,
+):
+    lifecycle = RecordingLifecycle()
+
+    lifecycle.verify = Mock(
+        return_value=EnvironmentVerification(
+            valid=True,
+            rationale="Environment verified.",
+            resource_identities={"webserver": "a" * 64},
+        )
+    )
+
+    environment = replace(
+        HEALTHY_CASE.environment_factory(),
+        resource_identities={"webserver": "b" * 64},
+    )
+
+    case = replace(
+        HEALTHY_CASE,
+        lifecycle_factory=lambda: lifecycle,
+        environment_factory=lambda: environment,
+    )
+
+    execute = Mock()
+    attempts = []
+
+    monkeypatch.setattr(
+        "veritas.evaluation.runner._execute_trial",
+        execute,
+    )
+
+    with pytest.raises(InvalidExperimentError):
+        run_trial(
+            case=case,
+            model=Mock(),
+            attempt_observer=attempts.append,
+        )
+
+    execute.assert_not_called()
+
+    assert attempts[0].verification.valid is False
+    assert attempts[0].trial is None
+    assert "reset" in lifecycle.operations
+
+
+def test_environmental_drift_invalidates_completed_trial(
+    monkeypatch,
+):
+    lifecycle = RecordingLifecycle()
+
+    lifecycle.verify_after = Mock(
+        return_value=EnvironmentVerification(
+            valid=False,
+            rationale="Consumer restarted during investigation.",
+        )
+    )
+
+    case = replace(
+        HEALTHY_CASE,
+        lifecycle_factory=lambda: lifecycle,
+    )
+
+    monkeypatch.setattr(
+        "veritas.evaluation.runner._execute_trial",
+        Mock(return_value=StubTrial()),
+    )
+
+    attempts = []
+
+    with pytest.raises(InvalidExperimentError):
+        run_trial(
+            case=case,
+            model=Mock(),
+            attempt_observer=attempts.append,
+        )
+
+    attempt = attempts[0]
+
+    assert attempt.trial is not None
+    assert attempt.verification.valid is False
+    assert attempt.error_type == "InvalidExperimentError"
+    assert attempt.cleanup_error_type is None
+    assert "reset" in lifecycle.operations

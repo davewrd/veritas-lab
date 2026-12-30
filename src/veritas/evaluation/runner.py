@@ -22,7 +22,7 @@ from veritas.domain.investigation import (
     InvestigationRequest,
     InvestigationState,
 )
-from veritas.evaluation.contracts import EvaluationCase
+from veritas.evaluation.contracts import EvaluationCase, EvaluationEnvironment
 from veritas.evaluation.graders.diagnostic_correctness import (
     grade_diagnostic_correctness,
 )
@@ -114,9 +114,25 @@ def run_trial(
             if not verification.valid:
                 raise InvalidExperimentError(verification.rationale)
 
+        environment = case.environment_factory()
+
+        if (
+            verification is not None
+            and verification.resource_identities
+            and verification.resource_identities != environment.resource_identities
+        ):
+            verification = replace(
+                verification,
+                valid=False,
+                rationale="Investigation resource identities differ from the verified environment.",
+            )
+
+            raise InvalidExperimentError(verification.rationale)
+
         trial = _execute_trial(
             trial_id=trial_id,
             case=case,
+            environment=environment,
             model=model,
             judge=judge,
             max_actions=max_actions,
@@ -124,11 +140,16 @@ def run_trial(
             max_repairs=max_repairs,
         )
 
-        if verification is not None:
+        if lifecycle is not None and verification is not None:
+            verification = lifecycle.verify_after(verification)
+
             trial = replace(
                 trial,
                 verification=verification,
             )
+
+            if not verification.valid:
+                raise InvalidExperimentError(verification.rationale)
 
     except BaseException as error:  # noqa: BLE001
         error_type = type(error).__name__
@@ -178,6 +199,7 @@ def _execute_trial(
     *,
     trial_id: str,
     case: EvaluationCase,
+    environment: EvaluationEnvironment,
     model: BaseChatModel,
     judge: SemanticJudge | None = None,
     max_actions: int = 8,
@@ -185,8 +207,6 @@ def _execute_trial(
     max_repairs: int = 2,
 ) -> EvaluationTrial:
     """Execute and independently grade one investigation."""
-
-    environment = case.environment_factory()
 
     initial = InvestigationState(
         request=InvestigationRequest(

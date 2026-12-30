@@ -287,6 +287,7 @@ def test_store_persists_experimental_verification(tmp_path):
         "valid": True,
         "rationale": "Consumer absence independently verified.",
         "measurements": {},
+        "resource_identities": {},
     }
 
 
@@ -359,5 +360,57 @@ def test_invalid_experiment_is_persisted(tmp_path):
     assert payload["verification"]["valid"] is False
     assert payload["error_type"] == "InvalidExperimentError"
     assert payload["cleanup_error_type"] is None
+
+    lifecycle.reset.assert_called_once()
+
+
+def test_invalid_experiment_with_cleanup_failure_is_persisted(tmp_path):
+    store = _start_store(tmp_path)
+
+    lifecycle = Mock()
+
+    lifecycle.verify.return_value = EnvironmentVerification(
+        valid=False,
+        rationale="Unexpected operational conditions.",
+    )
+
+    lifecycle.reset.side_effect = OSError("Cleanup failed")
+
+    case = replace(
+        STOPPED_CONSUMER_CASE,
+        lifecycle_factory=lambda: lifecycle,
+    )
+
+    with pytest.raises(ExceptionGroup) as exc:
+        run_campaign(
+            suite="paperless",
+            cases=(case,),
+            model_factory=_build_model,
+            observer=store.save_trial,
+            attempt_observer=store.save_attempt,
+            campaign_id=store.campaign_id,
+        )
+
+    errors = exc.value.exceptions
+
+    assert len(errors) == 2
+    assert isinstance(errors[0], InvalidExperimentError)
+    assert isinstance(errors[1], OSError)
+
+    manifest = json.loads((store.directory / "campaign.json").read_text())
+
+    assert len(manifest["attempt_ids"]) == 1
+    assert manifest["trial_ids"] == []
+
+    attempt_id = manifest["attempt_ids"][0]
+
+    path = store.attempts_directory / f"{attempt_id}.json"
+
+    payload = json.loads(path.read_text())
+
+    assert payload["investigation_completed"] is False
+    assert payload["error_type"] == "InvalidExperimentError"
+    assert payload["cleanup_error_type"] == "OSError"
+    assert "interrupted_trial" not in payload
 
     lifecycle.reset.assert_called_once()

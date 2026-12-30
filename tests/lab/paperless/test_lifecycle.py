@@ -1,5 +1,6 @@
 """Qualification of Paperless experimental conditions."""
 
+from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
@@ -43,12 +44,60 @@ def _snapshot(
     broker="running",
 ):
     return PaperlessOperationalSnapshot(
+        webserver_container_id="a" * 64,
+        broker_container_id="b" * 64,
         webserver_status="running",
         webserver_health=health,
         broker_status=broker,
         consumer_count=consumers,
         intake_file_count=files,
     )
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "webserver_container_id",
+        "broker_container_id",
+    ],
+)
+def test_container_replacement_invalidates_experiment(
+    monkeypatch,
+    tmp_path,
+    field,
+):
+    experiment = _build_lifecycle(tmp_path, "healthy")
+
+    initial = _snapshot()
+    changed = replace(initial, **{field: "c" * 64})
+
+    monkeypatch.setattr(
+        lifecycle,
+        "capture_operational_snapshot",
+        Mock(side_effect=[initial, changed]),
+    )
+
+    monkeypatch.setattr(
+        lifecycle,
+        "verify_ingestion",
+        Mock(
+            return_value=FunctionalVerification(
+                probe_id="synthetic-probe",
+                status="passed",
+                submission_confirmed=True,
+                duration_seconds=1.0,
+                rationale="Document successfully ingested.",
+            )
+        ),
+    )
+
+    experiment.prepare()
+    result = experiment.verify()
+
+    assert result.valid is False
+    assert "identity changed" in result.rationale
+
+    experiment.reset()
 
 
 @pytest.mark.parametrize(

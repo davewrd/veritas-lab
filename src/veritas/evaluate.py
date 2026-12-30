@@ -19,6 +19,9 @@ from veritas.evaluation.runner import EvaluationTrial
 from veritas.evaluation.suites.paperless.cases import (
     EVALUATION_CASES,
 )
+from veritas.evaluation.suites.paperless.operational import (
+    OPERATIONAL_CASES,
+)
 from veritas.models import build_judge_model, build_model
 from veritas.presentation.evaluation import EvaluationPresenter
 
@@ -33,15 +36,23 @@ def run_evaluation(
 
     presenter = EvaluationPresenter()
 
-    if suite != "paperless":
+    if suite == "paperless":
+        cases = EVALUATION_CASES
+
+    elif suite == "paperless-docker":
+        if case_id is None:
+            presenter.error("Docker evaluation requires an explisictly selected case.")
+            return 1
+
+        cases = OPERATIONAL_CASES
+
+    else:
         presenter.error(f"Unsupported evaluation suite: {suite}")
         return 1
 
     if trials_per_case < 1:
         presenter.error("Trials per case must be positive")
         return 1
-
-    cases = EVALUATION_CASES
 
     if case_id is not None:
         cases = tuple(case for case in cases if case.case_id == case_id)
