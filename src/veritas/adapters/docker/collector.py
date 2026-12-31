@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -212,9 +213,15 @@ class DockerCollector:
             actual_source = json.loads(actual)
         except ValueError:
             actual_source = None
-        if actual_source != str(source):
+
+        expected_sources = [str(source)]
+
+        if sys.platform == "darwin" and source.is_absolute():
+            expected_sources.append(f"/host_mnt{source}")
+
+        if actual_source not in expected_sources:
             raise DockerObservationError(
-                "Paperless intake mount does not match the lab"
+                "Docker bind mount does not match the expected host directory"
             )
 
     def _inspect_container(
