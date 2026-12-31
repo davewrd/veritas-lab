@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel
 
+from veritas.application.decision_engine import SYSTEM_PROMPT
 from veritas.application.events import InvestigationEvent
 from veritas.application.investigation_graph import GraphState
 from veritas.bootstrap import build_investigation_graph
@@ -85,6 +86,7 @@ def run_trial(
     *,
     case: EvaluationCase,
     model: BaseChatModel,
+    system_prompt: str = SYSTEM_PROMPT,
     judge: SemanticJudge | None = None,
     max_actions: int = 8,
     max_decisions: int = 12,
@@ -134,6 +136,7 @@ def run_trial(
             case=case,
             environment=environment,
             model=model,
+            system_prompt=system_prompt,
             judge=judge,
             max_actions=max_actions,
             max_decisions=max_decisions,
@@ -201,6 +204,7 @@ def _execute_trial(
     case: EvaluationCase,
     environment: EvaluationEnvironment,
     model: BaseChatModel,
+    system_prompt: str = SYSTEM_PROMPT,
     judge: SemanticJudge | None = None,
     max_actions: int = 8,
     max_decisions: int = 12,
@@ -221,6 +225,7 @@ def _execute_trial(
     graph = build_investigation_graph(
         model=model,
         registry=environment.registry,
+        system_prompt=system_prompt,
     )
 
     events: list[InvestigationEvent] = []

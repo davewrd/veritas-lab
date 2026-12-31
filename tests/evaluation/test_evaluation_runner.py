@@ -289,6 +289,16 @@ def test_model_failure_remains_an_evaluable_outcome():
         "investigation_finished",
     )
 
+    payload = serialise_trial(trial)
+
+    failure = payload["execution"]["model_failure"]
+
+    assert failure["exception_type"] == "RuntimeError"
+    assert failure["decision_number"] == 1
+    assert failure["provider_code"] is None
+
+    assert "Simulated provider failure" not in json.dumps(payload)
+
 
 def test_campaign_persists_complete_trial_artifact(tmp_path):
     store = EvaluationStore(

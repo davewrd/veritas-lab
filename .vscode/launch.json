@@ -50,14 +50,19 @@
                 "--suite",
                 "paperless-docker",
                 "--case",
-                "paperless-docker-consumer-disabled",
+                "paperless-docker-healthy",
                 "--trials",
                 "1"
             ],
             "python": "${workspaceFolder}/.venv/bin/python",
             "cwd": "${workspaceFolder}",
             "console": "integratedTerminal",
-            "justMyCode": true
+            "justMyCode": true,
+            "env": {
+                "VERITAS_PROMPT": "premise-verification",
+                "VERITAS_PROVIDER": "openai",
+                "VERITAS_MODEL": "gpt-5.1"
+            }
         }
     ]
 }

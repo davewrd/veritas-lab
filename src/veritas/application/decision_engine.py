@@ -121,8 +121,11 @@ class DecisionEngine:
         self,
         model: BaseChatModel,
         registry: CapabilityRegistry,
+        *,
+        system_prompt: str = SYSTEM_PROMPT,
     ) -> None:
         self._registry = registry
+        self._system_prompt = system_prompt
 
         # Structured model output.
         # Constrains model responses to our typed decision contract.
@@ -165,7 +168,7 @@ class DecisionEngine:
 
         messages = [
             SystemMessage(
-                content=SYSTEM_PROMPT,
+                content=self._system_prompt,
             ),
             HumanMessage(
                 content=build_decision_context(

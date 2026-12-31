@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel
 
+from veritas.application.decision_engine import SYSTEM_PROMPT
 from veritas.evaluation.contracts import EvaluationCase
 from veritas.evaluation.judge import SemanticJudge
 from veritas.evaluation.results import EvaluationDimension
@@ -140,6 +141,7 @@ def run_campaign(
     suite: str,
     cases: tuple[EvaluationCase, ...],
     model_factory: ModelFactory,
+    system_prompt: str = SYSTEM_PROMPT,
     judge: SemanticJudge | None = None,
     trials_per_case: int = 1,
     max_actions: int = 8,
@@ -173,6 +175,7 @@ def run_campaign(
                 case=case,
                 attempt_observer=attempt_observer,
                 model=model_factory(),
+                system_prompt=system_prompt,
                 judge=judge,
                 max_actions=max_actions,
                 max_decisions=max_decisions,

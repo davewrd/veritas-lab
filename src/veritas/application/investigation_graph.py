@@ -29,6 +29,10 @@ from veritas.application.events import (
     InvestigationEventStream,
     InvestigationObserver,
 )
+from veritas.application.model_failure import (
+    ModelFailure,
+    capture_model_failure,
+)
 from veritas.domain.decision import (
     ConcludeAction,
     InvestigationDecision,
@@ -63,6 +67,7 @@ class GraphState(TypedDict):
     stop_reason: str | None
     events: InvestigationEventStream
     terminal_outcome_accepted: bool
+    model_failure: ModelFailure | None
 
 
 class InvestigationGraph:
@@ -189,8 +194,18 @@ class InvestigationGraph:
                 feedback=state["feedback"],
             )
 
-        except Exception:  # noqa: BLE001
-            logger.warning("Investigation stopped: model invocation failed")
+        except Exception as error:  # noqa: BLE001
+            failure = capture_model_failure(
+                error=error,
+                decision_number=decisions_used,
+            )
+
+            logger.warning(
+                "Investigation stopped: model invocation failed "
+                "decision=%d exception=%s",
+                failure.decision_number,
+                failure.exception_type,
+            )
 
             return {
                 "investigation": replace(
@@ -200,6 +215,7 @@ class InvestigationGraph:
                 "decision": None,
                 "decisions_used": decisions_used,
                 "stop_reason": "Model decision could not be obtained",
+                "model_failure": failure,
             }
 
         return {
@@ -548,6 +564,7 @@ class InvestigationGraph:
             "stop_reason": None,
             "events": InvestigationEventStream(observer),
             "terminal_outcome_accepted": False,
+            "model_failure": None,
         }
 
         logger.info("Starting autonomous investigation")

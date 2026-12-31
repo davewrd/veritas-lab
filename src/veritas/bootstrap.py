@@ -2,7 +2,10 @@
 
 from langchain_core.language_models import BaseChatModel
 
-from veritas.application.decision_engine import DecisionEngine
+from veritas.application.decision_engine import (
+    SYSTEM_PROMPT,
+    DecisionEngine,
+)
 from veritas.application.investigation_graph import InvestigationGraph
 from veritas.runtime.admission import DecisionAdmission
 from veritas.runtime.capabilities import CapabilityRegistry
@@ -13,6 +16,7 @@ def build_investigation_graph(
     *,
     model: BaseChatModel,
     registry: CapabilityRegistry,
+    system_prompt: str = SYSTEM_PROMPT,
 ) -> InvestigationGraph:
     """Assemble the adaptive investigator without executing it.
 
@@ -25,6 +29,7 @@ def build_investigation_graph(
     engine = DecisionEngine(
         model=model,
         registry=registry,
+        system_prompt=system_prompt,
     )
 
     admission = DecisionAdmission(registry)

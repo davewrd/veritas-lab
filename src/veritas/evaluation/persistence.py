@@ -77,6 +77,8 @@ def serialise_trial(
 
     result = trial.result
 
+    model_failure = result.get("model_failure")
+
     decision = result["decision"]
     feedback = result["feedback"]
 
@@ -117,6 +119,9 @@ def serialise_trial(
             "max_repairs": result["max_repairs"],
             "rejected_decisions": sum(
                 event.kind == "decision_rejected" for event in trial.events
+            ),
+            "model_failure": (
+                asdict(model_failure) if model_failure is not None else None
             ),
         },
         "retained_proposal": retained_proposal,

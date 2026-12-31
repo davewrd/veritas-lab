@@ -12,7 +12,8 @@ Graph orchestration, admission and execution are real.
 from unittest.mock import Mock
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field
+from openai import RateLimitError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from veritas.application.investigation_graph import (
     InvestigationGraph,
@@ -237,6 +238,110 @@ def test_graph_stops_on_admission_rejection(
     assert result["investigation"].budget.actions_used == 0
 
     handler.assert_not_called()
+
+
+def test_graph_records_safe_model_failure_diagnostics(
+    graph,
+    engine,
+    state,
+):
+    engine.decide.side_effect = TimeoutError(
+        "Sensitive provider response MUST_NOT_BE_RETAINED"
+    )
+
+    result = graph.investigate(state)
+
+    failure = result["model_failure"]
+
+    assert failure is not None
+    assert failure.decision_number == 1
+    assert failure.exception_type == "TimeoutError"
+    assert failure.provider_code is None
+    assert failure.validation_errors == ()
+
+    assert "MUST_NOT_BE_RETAINED" not in repr(failure)
+
+    assert result["investigation"].disposition == "model_failure"
+    assert result["investigation"].evidence == ()
+    assert result["assessment"] is None
+
+
+def test_graph_records_structured_validation_failure(
+    graph,
+    engine,
+    state,
+):
+    with pytest.raises(ValidationError) as exc:
+        HypothesisProposal.model_validate(
+            {
+                "hypothesis_id": "H1",
+                "statement": "MUST_NOT_BE_RETAINED",
+                "status": "unverified",
+                "supporting_evidence": [],
+            }
+        )
+
+    engine.decide.side_effect = exc.value
+
+    result = graph.investigate(state)
+
+    failure = result["model_failure"]
+
+    assert failure is not None
+    assert failure.exception_type == "ValidationError"
+    assert failure.decision_number == 1
+
+    assert len(failure.validation_errors) == 1
+
+    validation_error = failure.validation_errors[0]
+
+    assert validation_error.type == "missing"
+    assert validation_error.location == ("contradicting_evidence",)
+
+    assert "MUST_NOT_BE_RETAINED" not in repr(failure)
+
+
+@pytest.mark.parametrize(
+    "provider_code",
+    [
+        "insufficient_quota",
+        "rate_limit_exceeded",
+    ],
+)
+def test_graph_records_provider_failure_code(
+    graph,
+    engine,
+    state,
+    provider_code,
+):
+    response = Mock(
+        status_code=429,
+        headers={},
+        request=Mock(headers={}),
+        history=[],
+        next_request=None,
+    )
+
+    engine.decide.side_effect = RateLimitError(
+        "Sensitive provider message MUST_NOT_BE_RETAINED",
+        response=response,
+        body={
+            "code": provider_code,
+            "message": "MUST_NOT_BE_RETAINED",
+        },
+    )
+
+    result = graph.investigate(state)
+
+    failure = result["model_failure"]
+
+    assert failure is not None
+    assert failure.exception_type == "RateLimitError"
+    assert failure.provider_code == provider_code
+    assert failure.decision_number == 1
+    assert failure.validation_errors == ()
+
+    assert "MUST_NOT_BE_RETAINED" not in repr(failure)
 
 
 # AI Engineering: Bounded conclusion correction.

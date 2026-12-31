@@ -4,9 +4,12 @@ Composes evaluation datasets, model construction, campaign
 execution and presentation independently of the investigator.
 """
 
+import os
 from pathlib import Path
 from uuid import uuid4
 
+from veritas.application.decision_engine import SYSTEM_PROMPT
+from veritas.application.prompts import PREMISE_VERIFICATION_PROMPT
 from veritas.evaluation.campaign import run_campaign
 from veritas.evaluation.judge import SemanticJudge
 from veritas.evaluation.persistence import (
@@ -35,6 +38,18 @@ def run_evaluation(
     """Execute a selected behavioural evaluation campaign."""
 
     presenter = EvaluationPresenter()
+
+    prompt_variant = os.getenv("VERITAS_PROMPT", "original")
+
+    if prompt_variant == "original":
+        system_prompt = SYSTEM_PROMPT
+
+    elif prompt_variant == "premise-verification":
+        system_prompt = SYSTEM_PROMPT + "\n\n" + PREMISE_VERIFICATION_PROMPT
+
+    else:
+        presenter.error(f"Unknown prompt variant: {prompt_variant}")
+        return 1
 
     if suite == "paperless":
         cases = EVALUATION_CASES
@@ -76,7 +91,11 @@ def run_evaluation(
         suite=suite,
         cases=cases,
         trials_per_case=trials_per_case,
-        model_configuration=capture_model_configuration(),
+        model_configuration={
+            **capture_model_configuration(),
+            "prompt_variant": prompt_variant,
+            "system_prompt": system_prompt,
+        },
         judge_configuration=capture_judge_configuration(),
         source_revision=capture_source_revision(),
         max_actions=max_actions,
@@ -101,6 +120,7 @@ def run_evaluation(
             suite=suite,
             cases=cases,
             model_factory=build_model,
+            system_prompt=system_prompt,
             judge=judge,
             trials_per_case=trials_per_case,
             max_actions=max_actions,
